@@ -35,6 +35,7 @@ JobCategory = Literal["Fresher", "Internship", "Walk-In", "Experienced"]
 GREENHOUSE_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
 LEVER_URL = "https://api.lever.co/v0/postings/{slug}?mode=json"
 ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/{slug}"
+SMARTRECRUITERS_URL = "https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
 
 USER_AGENT = "HireRadarBot/1.0 (+https://github.com/Shivajikompelli/PROJ45)"
 
@@ -251,10 +252,46 @@ def fetch_ashby_jobs(slug: str) -> list[NormalizedJob]:
     return results
 
 
+def fetch_smartrecruiters_jobs(slug: str, city_hint: Optional[str] = None) -> list[NormalizedJob]:
+    url = SMARTRECRUITERS_URL.format(slug=slug)
+    if city_hint:
+        url = f"{url}&q={city_hint}"
+    payload = _http_get_json(url)
+    raw_jobs = payload.get("content", []) if isinstance(payload, dict) else []
+    results: list[NormalizedJob] = []
+
+    for job in raw_jobs:
+        title = job.get("name", "")
+        loc_obj = job.get("location") or {}
+        city = loc_obj.get("city", "")
+        country = loc_obj.get("country", "")
+        location = ", ".join(p for p in [city, country.upper() if country else ""] if p)
+        dept = (job.get("department") or {}).get("label", "")
+        exp_level = (job.get("experienceLevel") or {}).get("label", "")
+        desc = f"{dept} {exp_level}".strip()
+        category = classify_job(title, desc)
+        job_id = job.get("id") or hashlib.sha1(f"{slug}:{title}".encode()).hexdigest()[:12]
+        apply_url = f"https://jobs.smartrecruiters.com/{slug}/{job_id}"
+        results.append(
+            NormalizedJob(
+                external_id=f"sr-{slug}-{job_id}",
+                title=title,
+                location=location,
+                work_mode="Remote" if loc_obj.get("remote") else ("Hybrid" if loc_obj.get("hybrid") else "Onsite"),
+                apply_url=apply_url,
+                description_text=desc,
+                category=category,
+                skills=extract_skills(title, desc),
+            )
+        )
+    return results
+
+
 ATS_FETCHERS = {
     "greenhouse": fetch_greenhouse_jobs,
     "lever": fetch_lever_jobs,
     "ashby": fetch_ashby_jobs,
+    "smartrecruiters": fetch_smartrecruiters_jobs,
 }
 
 
@@ -266,12 +303,25 @@ def load_companies_seed(seed_path: Path) -> list[dict[str, Any]]:
     return data
 
 
+def filter_jobs_by_city(jobs: list[NormalizedJob], city: Optional[str]) -> list[NormalizedJob]:
+    if not city:
+        return jobs
+    needle = city.strip().lower()
+    aliases = {needle}
+    if needle == "hyderabad":
+        aliases.update({"telangana", "secunderabad", "madhapur", "gachibowli", "hitec"})
+    elif needle in ("bengaluru", "bangalore"):
+        aliases.update({"bengaluru", "bangalore"})
+    return [j for j in jobs if any(a in (j.location or "").lower() for a in aliases)]
+
+
 def sync_company_to_supabase(
     client: Any,
     company: dict[str, Any],
     jobs: list[NormalizedJob],
     fresher_count: int,
     intern_count: int,
+    include_experienced: bool = True,
 ) -> None:
     company_id = company.get("id") or slugify(f"{company['name']}-{company['city']}")
     sector = company.get("sector_type", "IT")
@@ -286,6 +336,10 @@ def sync_company_to_supabase(
         "hub": company.get("hub") or company["city"],
         "address": company.get("address") or f"{company.get('hub') or company['city']}, {company['city']}",
         "location": to_ewkt_point(float(company["lng"]), float(company["lat"])),
+        "headcount_india": company.get("headcount_india") or "Verified Live ATS",
+        "tier": company.get("tier") or "Tier-1 MNC",
+        "careers_url": company.get("careers_url") or "",
+        "tagline": company.get("tagline") or f"Live hiring roles synced from {company.get('ats_provider')} ATS.",
         "ats_provider": company.get("ats_provider"),
         "ats_slug": company.get("ats_slug"),
         "fresher_count": fresher_count,
@@ -295,20 +349,25 @@ def sync_company_to_supabase(
 
     intake_rows: list[dict[str, Any]] = []
     for job in jobs:
-        if job.category not in ("Fresher", "Internship", "Walk-In"):
+        if not include_experienced and job.category not in ("Fresher", "Internship", "Walk-In"):
             continue
         intake_type = "internship" if job.category == "Internship" else "fresher"
+        label = (
+            "Walk-In Drive"
+            if job.category == "Walk-In"
+            else ("2025 / 2026" if job.category in ("Fresher", "Internship") else "Live Open Role")
+        )
         intake_rows.append(
             {
                 "id": slugify(job.external_id),
                 "company_id": company_id,
                 "intake_type": intake_type,
                 "title": job.title,
-                "compensation": "Competitive",
-                "batch_or_duration": "Walk-In Drive" if job.category == "Walk-In" else "2025 / 2026",
+                "compensation": job.category,
+                "batch_or_duration": label,
                 "work_mode": job.work_mode,
                 "ppo_chance": "Performance-based" if intake_type == "internship" else None,
-                "skills": job.skills,
+                "skills": job.skills or [company.get("hub") or company["city"]],
                 "openings": 1,
                 "posted_ago": "Live ATS",
                 "apply_url": job.apply_url,
@@ -320,15 +379,30 @@ def sync_company_to_supabase(
         client.table("job_intakes").upsert(intake_rows, on_conflict="id").execute()
 
 
-def run(seed_path: Path = DEFAULT_SEED_PATH, dry_run: bool = False, limit: Optional[int] = None) -> list[dict[str, Any]]:
+def run(
+    seed_path: Path = DEFAULT_SEED_PATH,
+    dry_run: bool = False,
+    limit: Optional[int] = None,
+    city_filter: Optional[str] = None,
+    replace_mock: bool = False,
+) -> list[dict[str, Any]]:
     logger = configure_logging()
     companies = load_companies_seed(seed_path)
+    if city_filter:
+        companies = [c for c in companies if c.get("city", "").lower() == city_filter.lower()]
     if limit is not None:
         companies = companies[:limit]
 
     client = None if dry_run else get_supabase_client()
     if not dry_run and client is None:
         logger.warning("Supabase credentials not configured; running in dry-run mode.")
+
+    if client is not None and replace_mock:
+        logger.info("Clearing previous seeded records from Supabase before live sync...")
+        client.table("job_intakes").delete().neq("id", "__none__").execute()
+        client.table("tech_events").delete().neq("id", "__none__").execute()
+        client.table("layoff_events").delete().neq("id", "__none__").execute()
+        client.table("companies").delete().neq("id", "__none__").execute()
 
     summary: list[dict[str, Any]] = []
 
@@ -345,7 +419,11 @@ def run(seed_path: Path = DEFAULT_SEED_PATH, dry_run: bool = False, limit: Optio
             continue
 
         try:
-            jobs = fetcher(slug)
+            if provider == "smartrecruiters":
+                jobs = fetch_smartrecruiters_jobs(slug, city_hint=company.get("city"))
+            else:
+                jobs = fetcher(slug)
+            jobs = filter_jobs_by_city(jobs, company.get("city"))
         except Exception as exc:
             logger.warning("Failed fetching %s (%s/%s): %s", company["name"], provider, slug, exc)
             continue
@@ -358,7 +436,7 @@ def run(seed_path: Path = DEFAULT_SEED_PATH, dry_run: bool = False, limit: Optio
         intern_count = counts["Internship"]
 
         logger.info(
-            "%-22s | %-10s | total=%-4d fresher=%-3d intern=%-3d walkin=%-2d exp=%-4d",
+            "%-22s | %-15s | hyd_live=%-3d fresher=%-2d intern=%-2d walkin=%-2d exp=%-3d",
             company["name"][:22],
             provider,
             len(jobs),
@@ -368,7 +446,7 @@ def run(seed_path: Path = DEFAULT_SEED_PATH, dry_run: bool = False, limit: Optio
             counts["Experienced"],
         )
 
-        if client is not None:
+        if client is not None and len(jobs) > 0:
             sync_company_to_supabase(client, company, jobs, fresher_count, intern_count)
 
         summary.append(
@@ -392,8 +470,16 @@ def main() -> None:
     parser.add_argument("--seed", type=Path, default=DEFAULT_SEED_PATH, help="Path to companies_seed.json")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and classify without writing to Supabase")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of seed companies to process")
+    parser.add_argument("--city", type=str, default=None, help="Only process companies in this city (e.g. Hyderabad)")
+    parser.add_argument("--replace-mock", action="store_true", help="Clear existing mock rows before live sync")
     args = parser.parse_args()
-    run(seed_path=args.seed, dry_run=args.dry_run, limit=args.limit)
+    run(
+        seed_path=args.seed,
+        dry_run=args.dry_run,
+        limit=args.limit,
+        city_filter=args.city,
+        replace_mock=args.replace_mock,
+    )
 
 
 if __name__ == "__main__":

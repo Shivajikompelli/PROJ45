@@ -1,0 +1,152 @@
+"""Application Ingestion Loader / Sink (Layer 2).
+
+The ONLY module that writes resolved companies and jobs into Supabase or exports
+an idempotent SQL file for the Supabase SQL Editor. Completely decoupled from
+Layer 1 API handlers.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from workers.config import get_supabase_client, to_ewkt_point
+from workers.pipeline.company_resolver import ResolvedCompany
+
+logger = logging.getLogger("hire_radar.pipeline.loader")
+
+
+def _esc(val: Any) -> str:
+    return "'" + str(val or "").replace("'", "''") + "'"
+
+
+def _sql_arr(items: list[str]) -> str:
+    return "ARRAY[" + ", ".join(_esc(x) for x in items) + "]::text[]"
+
+
+def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = False) -> dict[str, int]:
+    """Upsert resolved companies and jobs into Supabase."""
+    client = get_supabase_client()
+    if client is None:
+        raise RuntimeError(
+            "Supabase credentials are not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+        )
+
+    if replace_existing:
+        logger.info("Clearing existing companies & job_intakes before loading fresh batch...")
+        client.table("job_intakes").delete().neq("id", "__none__").execute()
+        client.table("companies").delete().neq("id", "__none__").execute()
+
+    company_rows: list[dict[str, Any]] = []
+    job_rows: list[dict[str, Any]] = []
+
+    for c in companies:
+        company_rows.append(
+            {
+                "id": c.id,
+                "name": c.name,
+                "short_code": c.short_code,
+                "sector": c.sector,
+                "industry": c.industry,
+                "city": c.city,
+                "hub": c.hub,
+                "address": c.address,
+                "location": to_ewkt_point(c.lng, c.lat),
+                "headcount_india": "Live Verified",
+                "tier": "Global GCC" if c.sector == "IT" else "Industrial Leader",
+                "hiring_momentum": "Active Hiring",
+                "stability_status": "Stable",
+                "ats_provider": ",".join(sorted(c.sources)),
+                "fresher_count": c.fresher_count,
+                "intern_count": c.intern_count,
+                "careers_url": c.careers_url,
+                "tagline": c.tagline,
+            }
+        )
+
+        for j in c.jobs:
+            job_rows.append(
+                {
+                    "id": j.id,
+                    "company_id": c.id,
+                    "intake_type": j.intake_type,
+                    "title": j.title,
+                    "compensation": j.compensation,
+                    "batch_or_duration": j.batch_or_duration,
+                    "work_mode": j.work_mode,
+                    "ppo_chance": "Performance-based" if j.intake_type == "internship" else None,
+                    "skills": j.skills,
+                    "openings": 1,
+                    "posted_ago": j.posted_ago,
+                    "apply_url": j.apply_url,
+                    "is_active": True,
+                }
+            )
+
+    if company_rows:
+        client.table("companies").upsert(company_rows, on_conflict="id").execute()
+    if job_rows:
+        # Upsert in chunks of 200 to stay well within payload limits
+        for i in range(0, len(job_rows), 200):
+            client.table("job_intakes").upsert(job_rows[i : i + 200], on_conflict="id").execute()
+
+    return {"companies": len(company_rows), "jobs": len(job_rows)}
+
+
+def export_to_sql(
+    companies: list[ResolvedCompany],
+    output_path: Path,
+    replace_existing: bool = True,
+) -> dict[str, int]:
+    """Export resolved companies and jobs as an idempotent Supabase SQL file."""
+    lines = [
+        "-- ============================================================================",
+        "-- HireRadar — Multi-Source Live Pipeline SQL Export",
+        f"-- Companies: {len(companies)} | Live Jobs: {sum(len(c.jobs) for c in companies)}",
+        "-- ============================================================================",
+        "",
+        "begin;",
+        "",
+        "alter table public.companies",
+        "  add column if not exists stability_status text not null default 'Stable',",
+        "  add column if not exists ats_provider text,",
+        "  add column if not exists ats_slug text,",
+        "  add column if not exists fresher_count integer not null default 0,",
+        "  add column if not exists intern_count integer not null default 0;",
+        "",
+    ]
+
+    if replace_existing:
+        lines.extend(
+            [
+                "delete from public.job_intakes;",
+                "delete from public.tech_events;",
+                "delete from public.layoff_events;",
+                "delete from public.companies;",
+                "",
+            ]
+        )
+
+    total_jobs = 0
+    for c in companies:
+        sources_str = ",".join(sorted(c.sources))
+        lines.append(
+            f"insert into public.companies (id, name, short_code, sector, industry, city, hub, address, location, headcount_india, tier, hiring_momentum, stability_status, ats_provider, fresher_count, intern_count, careers_url, tagline) "
+            f"values ({_esc(c.id)}, {_esc(c.name)}, {_esc(c.short_code)}, {_esc(c.sector)}::public.company_sector, {_esc(c.industry)}, {_esc(c.city)}, {_esc(c.hub)}, {_esc(c.address)}, st_setsrid(st_makepoint({c.lng}, {c.lat}), 4326)::geography, 'Live Verified', 'Active Employer', 'Active Hiring'::public.hiring_momentum, 'Stable', {_esc(sources_str)}, {c.fresher_count}, {c.intern_count}, {_esc(c.careers_url)}, {_esc(c.tagline)}) "
+            f"on conflict (id) do update set fresher_count = excluded.fresher_count, intern_count = excluded.intern_count, updated_at = now();"
+        )
+
+        for j in c.jobs:
+            total_jobs += 1
+            ppo_sql = _esc("Performance-based") if j.intake_type == "internship" else "null"
+            lines.append(
+                f"insert into public.job_intakes (id, company_id, intake_type, title, compensation, batch_or_duration, work_mode, ppo_chance, skills, openings, posted_ago, apply_url, is_active) "
+                f"values ({_esc(j.id)}, {_esc(c.id)}, {_esc(j.intake_type)}::public.intake_type, {_esc(j.title)}, {_esc(j.compensation)}, {_esc(j.batch_or_duration)}, {_esc(j.work_mode)}, {ppo_sql}, {_sql_arr(j.skills)}, 1, {_esc(j.posted_ago)}, {_esc(j.apply_url)}, true) "
+                f"on conflict (id) do update set title = excluded.title, apply_url = excluded.apply_url, is_active = true;"
+            )
+
+    lines.extend(["", "commit;", ""])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+    return {"companies": len(companies), "jobs": total_jobs}
