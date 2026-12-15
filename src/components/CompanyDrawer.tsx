@@ -1,0 +1,556 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Briefcase,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ExternalLink,
+  GraduationCap,
+  MapPin,
+  ShieldCheck,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
+import type { CompanyRecord } from '../types/company';
+
+type DrawerTab = 'fresher' | 'internships' | 'hackathons' | 'layoffs';
+
+interface CompanyDrawerProps {
+  company: CompanyRecord | null;
+  isLoading?: boolean;
+  preferredTab?: DrawerTab;
+  onClose: () => void;
+}
+
+export function CompanyDrawer({
+  company,
+  isLoading = false,
+  preferredTab,
+  onClose,
+}: CompanyDrawerProps) {
+  const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
+  const isOpen = Boolean(company) || isLoading;
+
+  // Reset tab when a new company is selected
+  useEffect(() => {
+    if (!company) return;
+    if (preferredTab) {
+      setActiveTab(preferredTab);
+      return;
+    }
+    if (company.fresherRoles.length > 0) {
+      setActiveTab('fresher');
+    } else if (company.internships.length > 0) {
+      setActiveTab('internships');
+    } else if (company.hackathons.length > 0) {
+      setActiveTab('hackathons');
+    } else {
+      setActiveTab('layoffs');
+    }
+  }, [company, preferredTab]);
+
+  // Close drawer on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const totalOpenings = company
+    ? company.fresherRoles.reduce((sum, role) => sum + role.openings, 0)
+    : 0;
+
+  return (
+    <aside
+      id="company-intelligence-drawer"
+      aria-label="Company Intelligence Drawer"
+      aria-hidden={!isOpen}
+      className={`fixed top-3.5 bottom-3.5 right-3.5 z-30 w-[calc(100%-1.75rem)] max-w-[416px] transition-all duration-300 ease-out ${
+        isOpen
+          ? 'translate-x-0 opacity-100 pointer-events-auto'
+          : 'translate-x-[108%] opacity-0 pointer-events-none'
+      }`}
+    >
+      {isLoading && !company && (
+        <div className="bento-surface flex h-full flex-col justify-between rounded-2xl p-5 animate-pulse">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="h-11 w-11 rounded-xl bg-slate-200" />
+                <div className="space-y-2">
+                  <div className="h-3.5 w-36 rounded bg-slate-200" />
+                  <div className="h-3 w-24 rounded bg-slate-100" />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close company drawer"
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              <div className="h-16 rounded-xl bg-slate-100" />
+              <div className="h-16 rounded-xl bg-slate-100" />
+              <div className="h-16 rounded-xl bg-slate-100" />
+              <div className="h-16 rounded-xl bg-slate-100" />
+            </div>
+            <div className="h-28 rounded-xl bg-slate-100" />
+            <div className="h-28 rounded-xl bg-slate-100" />
+          </div>
+          <div className="h-10 rounded-xl bg-slate-200" />
+        </div>
+      )}
+      {company && (
+        <div className="bento-surface flex h-full flex-col overflow-hidden rounded-2xl">
+          {/* Header */}
+          <div className="border-b border-slate-200/80 px-5 pt-5 pb-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white shadow-xs ${
+                    company.layoffAlerts.length > 0 && company.hiringMomentum === 'Caution'
+                      ? 'bg-rose-600'
+                      : company.sector === 'IT'
+                        ? 'bg-blue-700'
+                        : 'bg-emerald-700'
+                  }`}
+                >
+                  {company.shortCode}
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        company.sector === 'IT'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {company.sector}
+                    </span>
+                    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {company.tier}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                        company.hiringMomentum === 'Active Hiring'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : company.hiringMomentum === 'Caution'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {company.hiringMomentum}
+                    </span>
+                  </div>
+                  <h2 className="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900 leading-snug">
+                    {company.name}
+                  </h2>
+                  <p className="text-xs font-medium text-slate-500">{company.industry}</p>
+                </div>
+              </div>
+
+              <button
+                id="close-drawer-btn"
+                type="button"
+                onClick={onClose}
+                aria-label="Close company drawer"
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-600">{company.tagline}</p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                {company.hub}, {company.city}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3.5 w-3.5 text-slate-400" />
+                {company.headcountIndia} India
+              </span>
+            </div>
+          </div>
+
+          {/* 4-Tile Bento KPI Strip */}
+          <div className="grid grid-cols-4 gap-1.5 border-b border-slate-200/80 bg-slate-50/70 px-4 py-3">
+            <button
+              id="drawer-tab-fresher"
+              type="button"
+              onClick={() => setActiveTab('fresher')}
+              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+                activeTab === 'fresher'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
+              }`}
+            >
+              <Briefcase className="h-3.5 w-3.5 opacity-80" />
+              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+                {totalOpenings}
+              </span>
+              <span
+                className={`mt-1 text-[10px] font-semibold ${
+                  activeTab === 'fresher' ? 'text-slate-300' : 'text-slate-500'
+                }`}
+              >
+                Fresher
+              </span>
+            </button>
+
+            <button
+              id="drawer-tab-internships"
+              type="button"
+              onClick={() => setActiveTab('internships')}
+              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+                activeTab === 'internships'
+                  ? 'bg-sky-700 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5 opacity-80" />
+              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+                {company.internships.length}
+              </span>
+              <span
+                className={`mt-1 text-[10px] font-semibold ${
+                  activeTab === 'internships' ? 'text-sky-100' : 'text-slate-500'
+                }`}
+              >
+                Interns
+              </span>
+            </button>
+
+            <button
+              id="drawer-tab-hackathons"
+              type="button"
+              onClick={() => setActiveTab('hackathons')}
+              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+                activeTab === 'hackathons'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5 opacity-80" />
+              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+                {company.hackathons.length}
+              </span>
+              <span
+                className={`mt-1 text-[10px] font-semibold ${
+                  activeTab === 'hackathons' ? 'text-amber-100' : 'text-slate-500'
+                }`}
+              >
+                Hacks
+              </span>
+            </button>
+
+            <button
+              id="drawer-tab-layoffs"
+              type="button"
+              onClick={() => setActiveTab('layoffs')}
+              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+                activeTab === 'layoffs'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : company.layoffAlerts.length > 0
+                    ? 'bg-rose-50/90 text-rose-700 hover:bg-rose-100/80 border border-rose-200/80'
+                    : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 opacity-80" />
+              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+                {company.layoffAlerts.length}
+              </span>
+              <span
+                className={`mt-1 text-[10px] font-semibold ${
+                  activeTab === 'layoffs'
+                    ? 'text-rose-100'
+                    : company.layoffAlerts.length > 0
+                      ? 'text-rose-600'
+                      : 'text-slate-500'
+                }`}
+              >
+                Alerts
+              </span>
+            </button>
+          </div>
+
+          {/* Scrollable Intelligence Content */}
+          <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-4 space-y-3">
+            {activeTab === 'fresher' && (
+              <>
+                {company.fresherRoles.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                    No active fresher roles listed right now.
+                  </div>
+                ) : (
+                  company.fresherRoles.map((role) => (
+                    <div
+                      key={role.id}
+                      className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {role.title}
+                        </h3>
+                        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {role.mode}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-mono-data font-semibold text-emerald-700">
+                          {role.ctcLpa}
+                        </span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-600 font-medium">Batch {role.batch}</span>
+                        <span className="text-slate-400">•</span>
+                        <span className="font-mono-data text-slate-500">
+                          {role.openings} openings
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {role.skills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+                        <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
+                        <a
+                          href={role.applyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                        >
+                          Apply
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {activeTab === 'internships' && (
+              <>
+                {company.internships.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                    No active internship tracks published for this cycle.
+                  </div>
+                ) : (
+                  company.internships.map((intern) => (
+                    <div
+                      key={intern.id}
+                      className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {intern.title}
+                        </h3>
+                        <span className="shrink-0 rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                          PPO: {intern.ppoChance}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-mono-data font-semibold text-slate-900">
+                          {intern.stipendMonthly}
+                        </span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-600">{intern.duration}</span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {intern.skills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+                        <span className="text-[11px] text-slate-400">Posted {intern.postedAgo}</span>
+                        <a
+                          href={intern.applyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800"
+                        >
+                          Apply
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {activeTab === 'hackathons' && (
+              <>
+                {company.hackathons.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                    No active hackathons or hiring challenges right now.
+                  </div>
+                ) : (
+                  company.hackathons.map((hack) => (
+                    <div
+                      key={hack.id}
+                      className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {hack.name}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                            hack.status === 'Closing Soon'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {hack.status}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 font-mono-data text-xs font-semibold text-amber-800">
+                        {hack.prizePool}
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          Due {hack.deadline}
+                        </span>
+                        <span>•</span>
+                        <span>{hack.format}</span>
+                      </div>
+
+                      {hack.hiringTrack && (
+                        <div className="mt-2.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Direct Hiring / PPI Track Included
+                        </div>
+                      )}
+
+                      <div className="mt-3 flex justify-end border-t border-amber-200/60 pt-2.5">
+                        <a
+                          href={hack.registerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-900"
+                        >
+                          Register Challenge
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {activeTab === 'layoffs' && (
+              <>
+                {company.layoffAlerts.length === 0 ? (
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-700 mt-0.5" />
+                      <div>
+                        <h3 className="text-xs font-bold text-emerald-900">
+                          No Active Layoff Alerts
+                        </h3>
+                        <p className="mt-1 text-xs leading-relaxed text-emerald-800/80">
+                          No recent workforce reduction signals detected for {company.name} across{' '}
+                          {company.hub}. Hiring outlook appears stable.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  company.layoffAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            alert.severity === 'High'
+                              ? 'bg-rose-600 text-white'
+                              : alert.severity === 'Medium'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          <AlertTriangle className="h-3 w-3" />
+                          {alert.severity} Severity
+                        </span>
+                        <span className="font-mono-data text-[11px] font-medium text-slate-500">
+                          {alert.date}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-2 text-xs font-bold text-slate-900">
+                        Affected: {alert.affectedUnits}
+                      </h3>
+                      <p className="mt-0.5 font-mono-data text-[11px] font-semibold text-rose-700">
+                        Est. Impact: {alert.estimatedImpact}
+                      </p>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-700">{alert.summary}</p>
+                      <p className="mt-2.5 text-[10px] font-medium text-slate-400">
+                        Source: {alert.source}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {/* Campus Address Card */}
+            <div className="rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5">
+              <div className="flex items-start gap-2 text-[11px] text-slate-500">
+                <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>{company.address}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer CTA */}
+          <div className="border-t border-slate-200/80 bg-white/80 px-5 py-3.5">
+            <a
+              id="drawer-careers-link"
+              href={company.careersUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
+            >
+              <span>Explore {company.name} Careers</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}

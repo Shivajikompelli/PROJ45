@@ -1,0 +1,271 @@
+import {
+  AlertTriangle,
+  Briefcase,
+  GraduationCap,
+  Radar,
+  RotateCcw,
+  Search,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { CITY_VIEWPORTS } from '../data/cities';
+import type { CityKey, FilterState, Sector } from '../types/company';
+
+interface TopFilterBarProps {
+  filters: FilterState;
+  visibleCount: number;
+  totalCount: number;
+  signalCounts: {
+    fresher: number;
+    internship: number;
+    hackathons: number;
+    layoffAlerts: number;
+  };
+  onCitySelect: (city: CityKey) => void;
+  onSectorChange: (sector: 'All' | Sector) => void;
+  onToggleSignal: (key: 'fresher' | 'internship' | 'hackathons' | 'layoffAlerts') => void;
+  onSearchChange: (value: string) => void;
+  onResetFilters: () => void;
+}
+
+const SECTORS: Array<'All' | Sector> = ['All', 'IT', 'Non-IT'];
+
+export function TopFilterBar({
+  filters,
+  visibleCount,
+  totalCount,
+  signalCounts,
+  onCitySelect,
+  onSectorChange,
+  onToggleSignal,
+  onSearchChange,
+  onResetFilters,
+}: TopFilterBarProps) {
+  const hasActiveFilters =
+    filters.sector !== 'All' ||
+    filters.fresher ||
+    filters.internship ||
+    filters.hackathons ||
+    filters.layoffAlerts ||
+    filters.searchQuery.trim().length > 0;
+
+  return (
+    <header className="pointer-events-none fixed top-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2">
+      {/* Row 1: Brand + Search + City Quick-Jump Bento Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Brand & Live Count Cell */}
+        <div className="bento-surface pointer-events-auto flex items-center gap-3 rounded-2xl px-3.5 py-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
+              <Radar className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 leading-none">
+                HireRadar
+              </h1>
+              <p className="mt-0.5 text-[11px] font-medium text-slate-500 leading-none">
+                India Hiring Map
+              </p>
+            </div>
+          </div>
+
+          <div className="h-6 w-px bg-slate-200" />
+
+          <div className="flex items-baseline gap-1 font-mono-data">
+            <span className="text-sm font-semibold text-slate-900">{visibleCount}</span>
+            <span className="text-[11px] text-slate-400">/ {totalCount}</span>
+          </div>
+        </div>
+
+        {/* City Quick-Jump Pills Cell */}
+        <nav
+          aria-label="City quick-jump navigation"
+          className="bento-surface no-scrollbar pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl p-1.5"
+        >
+          {CITY_VIEWPORTS.map((city) => {
+            const isActive = filters.city === city.key;
+            return (
+              <button
+                key={city.key}
+                id={`city-pill-${city.key.toLowerCase()}`}
+                type="button"
+                onClick={() => onCitySelect(city.key)}
+                className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {city.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Search Input Cell */}
+        <div className="bento-surface pointer-events-auto relative hidden md:flex items-center rounded-2xl px-3 py-1.5 w-52 lg:w-56">
+          <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          <input
+            id="company-search-input"
+            type="text"
+            value={filters.searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search company, hub, skill..."
+            className="w-full bg-transparent px-2 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
+          />
+          {filters.searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              aria-label="Clear search"
+              className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Row 2: Sector Segmented Control + Intelligence Toggles */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Sector Filter Cell */}
+        <div
+          role="group"
+          aria-label="Sector filter"
+          className="bento-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1"
+        >
+          {SECTORS.map((sector) => {
+            const isActive = filters.sector === sector;
+            return (
+              <button
+                key={sector}
+                id={`sector-filter-${sector.toLowerCase()}`}
+                type="button"
+                onClick={() => onSectorChange(sector)}
+                className={`rounded-xl px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? sector === 'IT'
+                      ? 'bg-blue-700 text-white shadow-xs'
+                      : sector === 'Non-IT'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {sector}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Signal Toggle Pills Cell */}
+        <div
+          role="group"
+          aria-label="Hiring signal toggles"
+          className="bento-surface no-scrollbar pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl p-1"
+        >
+          <button
+            id="toggle-fresher"
+            type="button"
+            onClick={() => onToggleSignal('fresher')}
+            aria-pressed={filters.fresher}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.fresher
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Briefcase className="h-3.5 w-3.5" />
+            <span>Fresher</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.fresher ? 'text-slate-300' : 'text-slate-400'
+              }`}
+            >
+              {signalCounts.fresher}
+            </span>
+          </button>
+
+          <button
+            id="toggle-internship"
+            type="button"
+            onClick={() => onToggleSignal('internship')}
+            aria-pressed={filters.internship}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.internship
+                ? 'bg-sky-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            <span>Internship</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.internship ? 'text-sky-200' : 'text-slate-400'
+              }`}
+            >
+              {signalCounts.internship}
+            </span>
+          </button>
+
+          <button
+            id="toggle-hackathons"
+            type="button"
+            onClick={() => onToggleSignal('hackathons')}
+            aria-pressed={filters.hackathons}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.hackathons
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span>Hackathons</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.hackathons ? 'text-amber-100' : 'text-slate-400'
+              }`}
+            >
+              {signalCounts.hackathons}
+            </span>
+          </button>
+
+          <button
+            id="toggle-layoff-alerts"
+            type="button"
+            onClick={() => onToggleSignal('layoffAlerts')}
+            aria-pressed={filters.layoffAlerts}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.layoffAlerts
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-rose-700 hover:bg-rose-50'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>Layoff Alerts</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.layoffAlerts ? 'text-rose-100' : 'text-rose-400'
+              }`}
+            >
+              {signalCounts.layoffAlerts}
+            </span>
+          </button>
+        </div>
+
+        {/* Reset Filters Button */}
+        {hasActiveFilters && (
+          <button
+            id="reset-filters-btn"
+            type="button"
+            onClick={onResetFilters}
+            className="bento-surface pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}

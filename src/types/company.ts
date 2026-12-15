@@ -1,0 +1,123 @@
+export type Sector = 'IT' | 'Non-IT';
+
+export type HubName =
+  | 'HITEC City'
+  | 'Gachibowli'
+  | 'Balanagar IDA'
+  | 'Bengaluru ORR'
+  | 'Pune Hinjewadi';
+
+export type CityKey =
+  | 'Hyderabad'
+  | 'Bengaluru'
+  | 'Pune'
+  | 'Chennai'
+  | 'NCR'
+  | 'Global';
+
+export interface FresherRole {
+  id: string;
+  title: string;
+  ctcLpa: string;
+  batch: string;
+  mode: 'Onsite' | 'Hybrid' | 'Remote';
+  skills: string[];
+  openings: number;
+  postedAgo: string;
+  applyUrl: string;
+}
+
+export interface InternshipRole {
+  id: string;
+  title: string;
+  stipendMonthly: string;
+  duration: string;
+  ppoChance: 'High' | 'Moderate' | 'Performance-based';
+  skills: string[];
+  postedAgo: string;
+  applyUrl: string;
+}
+
+export interface HackathonEvent {
+  id: string;
+  name: string;
+  prizePool: string;
+  hiringTrack: boolean;
+  deadline: string;
+  format: 'Online + Onsite Finale' | 'Virtual' | 'Campus / Onsite';
+  status: 'Open' | 'Closing Soon' | 'Upcoming';
+  registerUrl: string;
+}
+
+export interface LayoffAlert {
+  id: string;
+  severity: 'High' | 'Medium' | 'Low';
+  date: string;
+  affectedUnits: string;
+  estimatedImpact: string;
+  summary: string;
+  source: string;
+}
+
+export interface CompanyRecord {
+  id: string;
+  name: string;
+  shortCode: string;
+  sector: Sector;
+  industry: string;
+  city: 'Hyderabad' | 'Bengaluru' | 'Pune';
+  hub: HubName;
+  address: string;
+  coordinates: [number, number]; // [lng, lat]
+  headcountIndia: string;
+  tier: 'Tier-1 MNC' | 'Product Giant' | 'High-Growth Tech' | 'PSU / Core' | 'Industrial Leader' | 'Global GCC';
+  hiringMomentum: 'Active Hiring' | 'Selective' | 'Caution';
+  careersUrl: string;
+  tagline: string;
+  fresherRoles: FresherRole[];
+  internships: InternshipRole[];
+  hackathons: HackathonEvent[];
+  layoffAlerts: LayoffAlert[];
+}
+
+export interface FilterState {
+  city: CityKey;
+  sector: 'All' | Sector;
+  fresher: boolean;
+  internship: boolean;
+  hackathons: boolean;
+  layoffAlerts: boolean;
+  searchQuery: string;
+}
+
+export interface CityViewport {
+  key: CityKey;
+  label: string;
+  center: [number, number]; // [lng, lat]
+  zoom: number;
+  pitch?: number;
+}
+
+export interface MapBounds {
+  minLng: number;
+  minLat: number;
+  maxLng: number;
+  maxLat: number;
+}
+
+export interface CompanyPin {
+  id: string;
+  name: string;
+  shortCode: string;
+  sector: Sector;
+  industry: string;
+  city: string;
+  hub: string;
+  hiringMomentum: 'Active Hiring' | 'Selective' | 'Caution';
+  coordinates: [number, number]; // [lng, lat]
+  fresherOpenings: number;
+  fresherRoleCount: number;
+  internshipCount: number;
+  hackathonCount: number;
+  layoffCount: number;
+}

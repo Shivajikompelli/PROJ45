@@ -1,0 +1,306 @@
+-- ============================================================================
+-- HireRadar — PostGIS Schema & Spatial RPC for Supabase
+-- Tables: companies, job_intakes, tech_events, layoff_events
+-- RPC:    get_companies_in_bounds
+-- ============================================================================
+
+-- 1. Enable PostGIS for geospatial indexing & bounding-box queries
+create extension if not exists postgis;
+
+-- 2. Custom enum types (idempotent)
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'company_sector') then
+    create type public.company_sector as enum ('IT', 'Non-IT');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'hiring_momentum') then
+    create type public.hiring_momentum as enum ('Active Hiring', 'Selective', 'Caution');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'intake_type') then
+    create type public.intake_type as enum ('fresher', 'internship');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'layoff_severity') then
+    create type public.layoff_severity as enum ('Low', 'Medium', 'High');
+  end if;
+end $$;
+
+-- 3. Core table: companies
+create table if not exists public.companies (
+  id text primary key,
+  name text not null,
+  short_code text not null check (char_length(short_code) <= 4),
+  sector public.company_sector not null,
+  industry text not null,
+  city text not null,
+  hub text not null,
+  address text not null,
+  location geography(Point, 4326) not null,
+  headcount_india text not null default '',
+  tier text not null default 'Tier-1 MNC',
+  hiring_momentum public.hiring_momentum not null default 'Active Hiring',
+  stability_status text not null default 'Stable', -- Stable / Watch / Hiring Freeze / Layoff Alert
+  ats_provider text, -- greenhouse / lever / ashby
+  ats_slug text,
+  fresher_count integer not null default 0 check (fresher_count >= 0),
+  intern_count integer not null default 0 check (intern_count >= 0),
+  careers_url text not null default '',
+  tagline text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_companies_location_gist
+  on public.companies using gist (location);
+
+create index if not exists idx_companies_sector
+  on public.companies (sector);
+
+create index if not exists idx_companies_city_hub
+  on public.companies (city, hub);
+
+-- 4. Table: job_intakes (Fresher roles & Internships)
+create table if not exists public.job_intakes (
+  id text primary key,
+  company_id text not null references public.companies (id) on delete cascade,
+  intake_type public.intake_type not null,
+  title text not null,
+  compensation text not null, -- e.g. '24 – 28 LPA' or '₹80,000 / mo'
+  batch_or_duration text not null, -- e.g. '2025 / 2026' or '6 Months'
+  work_mode text not null default 'Hybrid', -- Onsite / Hybrid / Remote
+  ppo_chance text, -- High / Moderate / Performance-based (for internships)
+  skills text[] not null default '{}',
+  openings integer not null default 1 check (openings >= 0),
+  posted_ago text not null default 'Recently',
+  apply_url text not null default '',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_job_intakes_company_type
+  on public.job_intakes (company_id, intake_type)
+  where is_active = true;
+
+-- 5. Table: tech_events (Hackathons & Hiring Challenges)
+create table if not exists public.tech_events (
+  id text primary key,
+  company_id text references public.companies (id) on delete cascade,
+  name text not null,
+  prize_pool text not null default '',
+  hiring_track boolean not null default false,
+  deadline text not null default '',
+  format text not null default 'Virtual',
+  status text not null default 'Open', -- Open / Closing Soon / Upcoming
+  host_city text,
+  location geography(Point, 4326),
+  register_url text not null default '',
+  source_url text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_tech_events_company
+  on public.tech_events (company_id)
+  where is_active = true;
+
+create index if not exists idx_tech_events_location_gist
+  on public.tech_events using gist (location);
+
+-- 6. Table: layoff_events (Workforce Reduction & Risk Signals)
+create table if not exists public.layoff_events (
+  id text primary key,
+  company_id text not null references public.companies (id) on delete cascade,
+  severity public.layoff_severity not null default 'Medium',
+  event_date text not null,
+  affected_units text not null,
+  estimated_impact text not null,
+  summary text not null,
+  source text not null default 'Industry Tracker',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_layoff_events_company
+  on public.layoff_events (company_id)
+  where is_active = true;
+
+-- 7. Row Level Security (public read-only access for radar clients)
+alter table public.companies enable row level security;
+alter table public.job_intakes enable row level security;
+alter table public.tech_events enable row level security;
+alter table public.layoff_events enable row level security;
+
+drop policy if exists "Public read companies" on public.companies;
+create policy "Public read companies"
+  on public.companies for select
+  using (true);
+
+drop policy if exists "Public read job_intakes" on public.job_intakes;
+create policy "Public read job_intakes"
+  on public.job_intakes for select
+  using (true);
+
+drop policy if exists "Public read tech_events" on public.tech_events;
+create policy "Public read tech_events"
+  on public.tech_events for select
+  using (true);
+
+drop policy if exists "Public read layoff_events" on public.layoff_events;
+create policy "Public read layoff_events"
+  on public.layoff_events for select
+  using (true);
+
+-- 8. Spatial RPC: get_companies_in_bounds
+-- Queries companies inside a MapLibre bounding box with aggregated signal counts
+-- and optional sector / signal / search filters.
+create or replace function public.get_companies_in_bounds(
+  min_lng double precision,
+  min_lat double precision,
+  max_lng double precision,
+  max_lat double precision,
+  sector_filter text default null,
+  only_fresher boolean default false,
+  only_internship boolean default false,
+  only_hackathons boolean default false,
+  only_layoffs boolean default false,
+  search_query text default null
+)
+returns table (
+  id text,
+  name text,
+  short_code text,
+  sector public.company_sector,
+  industry text,
+  city text,
+  hub text,
+  hiring_momentum public.hiring_momentum,
+  lng double precision,
+  lat double precision,
+  fresher_openings integer,
+  fresher_role_count integer,
+  internship_count integer,
+  hackathon_count integer,
+  layoff_count integer
+)
+language sql
+stable
+security invoker
+as $$
+  with bbox as (
+    select st_makeenvelope(min_lng, min_lat, max_lng, max_lat, 4326) as geom
+  ),
+  company_metrics as (
+    select
+      c.id,
+      c.name,
+      c.short_code,
+      c.sector,
+      c.industry,
+      c.city,
+      c.hub,
+      c.hiring_momentum,
+      st_x(c.location::geometry) as lng,
+      st_y(c.location::geometry) as lat,
+      coalesce(
+        (
+          select sum(ji.openings)::integer
+          from public.job_intakes ji
+          where ji.company_id = c.id
+            and ji.intake_type = 'fresher'
+            and ji.is_active = true
+        ),
+        0
+      ) as fresher_openings,
+      (
+        select count(*)::integer
+        from public.job_intakes ji
+        where ji.company_id = c.id
+          and ji.intake_type = 'fresher'
+          and ji.is_active = true
+      ) as fresher_role_count,
+      (
+        select count(*)::integer
+        from public.job_intakes ji
+        where ji.company_id = c.id
+          and ji.intake_type = 'internship'
+          and ji.is_active = true
+      ) as internship_count,
+      (
+        select count(*)::integer
+        from public.tech_events te
+        where te.company_id = c.id
+          and te.is_active = true
+      ) as hackathon_count,
+      (
+        select count(*)::integer
+        from public.layoff_events le
+        where le.company_id = c.id
+          and le.is_active = true
+      ) as layoff_count
+    from public.companies c
+    cross join bbox
+    where st_intersects(c.location::geometry, bbox.geom)
+      and (sector_filter is null or sector_filter = 'All' or c.sector::text = sector_filter)
+      and (
+        search_query is null
+        or btrim(search_query) = ''
+        or c.name ilike '%' || btrim(search_query) || '%'
+        or c.hub ilike '%' || btrim(search_query) || '%'
+        or c.city ilike '%' || btrim(search_query) || '%'
+        or c.industry ilike '%' || btrim(search_query) || '%'
+        or exists (
+          select 1
+          from public.job_intakes ji
+          where ji.company_id = c.id
+            and ji.is_active = true
+            and (
+              ji.title ilike '%' || btrim(search_query) || '%'
+              or array_to_string(ji.skills, ' ') ilike '%' || btrim(search_query) || '%'
+            )
+        )
+        or exists (
+          select 1
+          from public.tech_events te
+          where te.company_id = c.id
+            and te.is_active = true
+            and te.name ilike '%' || btrim(search_query) || '%'
+        )
+      )
+  )
+  select
+    cm.id,
+    cm.name,
+    cm.short_code,
+    cm.sector,
+    cm.industry,
+    cm.city,
+    cm.hub,
+    cm.hiring_momentum,
+    cm.lng,
+    cm.lat,
+    cm.fresher_openings,
+    cm.fresher_role_count,
+    cm.internship_count,
+    cm.hackathon_count,
+    cm.layoff_count
+  from company_metrics cm
+  where (not only_fresher or cm.fresher_role_count > 0)
+    and (not only_internship or cm.internship_count > 0)
+    and (not only_hackathons or cm.hackathon_count > 0)
+    and (not only_layoffs or cm.layoff_count > 0);
+$$;
+
+grant execute on function public.get_companies_in_bounds(
+  double precision,
+  double precision,
+  double precision,
+  double precision,
+  text,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  text
+) to anon, authenticated;
