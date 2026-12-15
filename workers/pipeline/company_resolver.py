@@ -94,11 +94,28 @@ def normalize_company_key(name: str) -> str:
     return cleaned or slugify(name)
 
 
-def _deterministic_jitter(key: str, base_lat: float, base_lng: float, radius_deg: float = 0.014) -> tuple[float, float]:
+# Known generic city-center coordinates returned by aggregators (e.g. Adzuna)
+# when a job listing has no street-level address.
+GENERIC_CITY_CENTROIDS: list[tuple[float, float]] = [
+    (17.40275, 78.50806),  # Adzuna generic Hyderabad centroid
+    (17.38504, 78.48667),  # OSM generic Hyderabad center
+    (17.38256, 78.51234),  # Adzuna secondary Hyderabad centroid
+    (17.38848, 78.47170),  # Adzuna tertiary Hyderabad centroid
+]
+
+
+def _is_generic_centroid(lat: float, lng: float) -> bool:
+    for c_lat, c_lng in GENERIC_CITY_CENTROIDS:
+        if abs(lat - c_lat) < 0.003 and abs(lng - c_lng) < 0.003:
+            return True
+    return False
+
+
+def _deterministic_jitter(key: str, base_lat: float, base_lng: float, radius_deg: float = 0.016) -> tuple[float, float]:
     """Spread unmapped companies neatly around a hub so pins remain clickable."""
     digest = int(hashlib.sha1(key.encode("utf-8")).hexdigest()[:8], 16)
     angle = (digest % 360) * (math.pi / 180.0)
-    dist = (((digest >> 9) % 100) / 100.0) * radius_deg + 0.0025
+    dist = (((digest >> 9) % 100) / 100.0) * radius_deg + 0.0022
     return (
         round(base_lat + math.sin(angle) * dist, 5),
         round(base_lng + math.cos(angle) * dist, 5),
@@ -113,21 +130,24 @@ def infer_hub_and_coords(
     lat: Optional[float],
     lng: Optional[float],
 ) -> tuple[str, float, float]:
-    if lat is not None and lng is not None:
+    # Only trust explicit coordinates when they are NOT a generic city centroid
+    if lat is not None and lng is not None and not _is_generic_centroid(float(lat), float(lng)):
         return (hub_hint or city, float(lat), float(lng))
 
     if city.lower() == "hyderabad":
         loc_lower = (location_text or "").lower()
         for hub_name, (h_lat, h_lng) in HYDERABAD_HUBS.items():
             if hub_name.lower() in loc_lower or (hub_hint and hub_name.lower() == hub_hint.lower()):
-                j_lat, j_lng = _deterministic_jitter(company_id, h_lat, h_lng, radius_deg=0.009)
+                j_lat, j_lng = _deterministic_jitter(company_id, h_lat, h_lng, radius_deg=0.011)
                 return (hub_name, j_lat, j_lng)
 
-        # Default Hyderabad placement distributed between HITEC City & Gachibowli
-        default_hub = "HITEC City" if (hash(company_id) % 2 == 0) else "Gachibowli"
-        h_lat, h_lng = HYDERABAD_HUBS[default_hub]
-        j_lat, j_lng = _deterministic_jitter(company_id, h_lat, h_lng, radius_deg=0.015)
-        return (default_hub, j_lat, j_lng)
+        # Distribute unmapped Hyderabad companies across real IT/industrial corridors
+        corridors = ["HITEC City", "Gachibowli", "Financial District", "Madhapur", "Kondapur", "Begumpet", "Banjara Hills"]
+        idx = int(hashlib.sha1(company_id.encode("utf-8")).hexdigest()[:4], 16) % len(corridors)
+        chosen_hub = corridors[idx]
+        h_lat, h_lng = HYDERABAD_HUBS[chosen_hub]
+        j_lat, j_lng = _deterministic_jitter(company_id, h_lat, h_lng, radius_deg=0.014)
+        return (chosen_hub, j_lat, j_lng)
 
     c_lat, c_lng = CITY_DEFAULT_CENTERS.get(city.lower(), (17.44, 78.38))
     j_lat, j_lng = _deterministic_jitter(company_id, c_lat, c_lng, radius_deg=0.015)

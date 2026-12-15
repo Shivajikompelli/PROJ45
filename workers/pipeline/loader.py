@@ -98,12 +98,14 @@ def export_to_sql(
     companies: list[ResolvedCompany],
     output_path: Path,
     replace_existing: bool = True,
+    events: list[Any] | None = None,
 ) -> dict[str, int]:
-    """Export resolved companies and jobs as an idempotent Supabase SQL file."""
+    """Export resolved companies, jobs, and optional live events as an idempotent Supabase SQL file."""
+    event_list = events or []
     lines = [
         "-- ============================================================================",
         "-- HireRadar — Multi-Source Live Pipeline SQL Export",
-        f"-- Companies: {len(companies)} | Live Jobs: {sum(len(c.jobs) for c in companies)}",
+        f"-- Companies: {len(companies)} | Live Jobs: {sum(len(c.jobs) for c in companies)} | Live Events: {len(event_list)}",
         "-- ============================================================================",
         "",
         "begin;",
@@ -114,6 +116,12 @@ def export_to_sql(
         "  add column if not exists ats_slug text,",
         "  add column if not exists fresher_count integer not null default 0,",
         "  add column if not exists intern_count integer not null default 0;",
+        "",
+        "alter table public.tech_events",
+        "  alter column company_id drop not null,",
+        "  add column if not exists host_city text,",
+        "  add column if not exists location geography(Point, 4326),",
+        "  add column if not exists source_url text;",
         "",
     ]
 
@@ -146,7 +154,19 @@ def export_to_sql(
                 f"on conflict (id) do update set title = excluded.title, apply_url = excluded.apply_url, is_active = true;"
             )
 
+    for ev in event_list:
+        loc_sql = (
+            f"st_setsrid(st_makepoint({ev.lng}, {ev.lat}), 4326)::geography"
+            if getattr(ev, "lat", None) is not None and getattr(ev, "lng", None) is not None
+            else "null"
+        )
+        lines.append(
+            f"insert into public.tech_events (id, company_id, name, prize_pool, hiring_track, deadline, format, status, host_city, location, register_url, source_url, is_active) "
+            f"values ({_esc(ev.id)}, null, {_esc(ev.name)}, {_esc(ev.prize_pool)}, {'true' if ev.hiring_track else 'false'}, {_esc(ev.deadline)}, {_esc(ev.format)}, {_esc(ev.status)}, {_esc(ev.host_city)}, {loc_sql}, {_esc(ev.register_url)}, {_esc(ev.source_url)}, true) "
+            f"on conflict (id) do update set status = excluded.status, deadline = excluded.deadline;"
+        )
+
     lines.extend(["", "commit;", ""])
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text("\n".join(lines), encoding="utf-8")
-    return {"companies": len(companies), "jobs": total_jobs}
+    return {"companies": len(companies), "jobs": total_jobs, "events": len(event_list)}

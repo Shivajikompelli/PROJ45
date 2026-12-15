@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { Layers, LocateFixed, Minus, Plus } from 'lucide-react';
 import { INITIAL_VIEWPORT } from '../data/cities';
@@ -37,6 +37,13 @@ const BASEMAPS: Array<{ key: BasemapKey; label: string; url: string }> = [
   },
 ];
 
+const SOURCE_ID = 'hire-radar-companies';
+const CLUSTER_LAYER_ID = 'hire-radar-clusters';
+const CLUSTER_COUNT_LAYER_ID = 'hire-radar-cluster-count';
+const PIN_LAYER_ID = 'hire-radar-pins';
+const PIN_LABEL_LAYER_ID = 'hire-radar-pin-labels';
+const PIN_RING_LAYER_ID = 'hire-radar-pin-selected';
+
 function extractBounds(map: maplibregl.Map): MapBounds {
   const b = map.getBounds();
   return {
@@ -44,6 +51,45 @@ function extractBounds(map: maplibregl.Map): MapBounds {
     minLat: b.getSouth(),
     maxLng: b.getEast(),
     maxLat: b.getNorth(),
+  };
+}
+
+function buildGeoJson(
+  pins: CompanyPin[],
+  selectedId: string | null,
+  highlightLayoffs: boolean
+) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: pins.map((pin) => {
+      const hasLayoff = pin.layoffCount > 0;
+      const color =
+        hasLayoff && (highlightLayoffs || pin.hiringMomentum === 'Caution')
+          ? '#e11d48'
+          : pin.sector === 'IT'
+            ? '#1d4ed8'
+            : '#047857';
+
+      return {
+        type: 'Feature' as const,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: pin.coordinates,
+        },
+        properties: {
+          id: pin.id,
+          name: pin.name,
+          shortCode: pin.shortCode,
+          hub: pin.hub,
+          sector: pin.sector,
+          fresherOpenings: pin.fresherOpenings,
+          hasLayoff: hasLayoff ? 1 : 0,
+          hasHackathon: pin.hackathonCount > 0 ? 1 : 0,
+          isSelected: pin.id === selectedId ? 1 : 0,
+          color,
+        },
+      };
+    }),
   };
 }
 
@@ -57,14 +103,32 @@ export function RadarMap({
   onBoundsChange,
 }: RadarMapProps) {
   const [basemap, setBasemap] = useState<BasemapKey>('liberty');
+  const [hoverInfo, setHoverInfo] = useState<{
+    x: number;
+    y: number;
+    name: string;
+    subtitle: string;
+  } | null>(null);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<
-    Map<string, { marker: maplibregl.Marker; el: HTMLButtonElement; pin: CompanyPin }>
-  >(new Map());
-
+  const pinsRef = useRef<CompanyPin[]>(pins);
+  const selectedIdRef = useRef<string | null>(selectedCompanyId);
+  const highlightLayoffsRef = useRef<boolean>(highlightLayoffs);
   const onSelectPinRef = useRef(onSelectPin);
   const onBoundsChangeRef = useRef(onBoundsChange);
+
+  useEffect(() => {
+    pinsRef.current = pins;
+  }, [pins]);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedCompanyId;
+  }, [selectedCompanyId]);
+
+  useEffect(() => {
+    highlightLayoffsRef.current = highlightLayoffs;
+  }, [highlightLayoffs]);
 
   useEffect(() => {
     onSelectPinRef.current = onSelectPin;
@@ -74,7 +138,111 @@ export function RadarMap({
     onBoundsChangeRef.current = onBoundsChange;
   }, [onBoundsChange]);
 
-  // Initialize MapLibre GL map once and subscribe to `moveend`
+  // Attach or refresh WebGL GeoJSON clustered source + layers on current style
+  const ensureCompanyLayers = useCallback((map: maplibregl.Map) => {
+    const data = buildGeoJson(pinsRef.current, selectedIdRef.current, highlightLayoffsRef.current);
+
+    if (map.getSource(SOURCE_ID)) {
+      const src = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource;
+      src.setData(data);
+      return;
+    }
+
+    map.addSource(SOURCE_ID, {
+      type: 'geojson',
+      data,
+      cluster: true,
+      clusterMaxZoom: 14,
+      clusterRadius: 46,
+    });
+
+    // 1. Cluster bubbles
+    map.addLayer({
+      id: CLUSTER_LAYER_ID,
+      type: 'circle',
+      source: SOURCE_ID,
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': [
+          'step',
+          ['get', 'point_count'],
+          '#1e293b',
+          10,
+          '#1d4ed8',
+          40,
+          '#0f172a',
+        ],
+        'circle-radius': ['step', ['get', 'point_count'], 18, 10, 22, 40, 26],
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': '#ffffff',
+        'circle-opacity': 0.95,
+      },
+    });
+
+    // 2. Cluster count labels
+    map.addLayer({
+      id: CLUSTER_COUNT_LAYER_ID,
+      type: 'symbol',
+      source: SOURCE_ID,
+      filter: ['has', 'point_count'],
+      layout: {
+        'text-field': ['get', 'point_count_abbreviated'],
+        'text-size': 12,
+        'text-allow-overlap': true,
+      },
+      paint: {
+        'text-color': '#ffffff',
+      },
+    });
+
+    // 3. Selected pin outer halo
+    map.addLayer({
+      id: PIN_RING_LAYER_ID,
+      type: 'circle',
+      source: SOURCE_ID,
+      filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'isSelected'], 1]],
+      paint: {
+        'circle-radius': 21,
+        'circle-color': ['get', 'color'],
+        'circle-opacity': 0.22,
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': ['get', 'color'],
+      },
+    });
+
+    // 4. Individual unclustered company pins
+    map.addLayer({
+      id: PIN_LAYER_ID,
+      type: 'circle',
+      source: SOURCE_ID,
+      filter: ['!', ['has', 'point_count']],
+      paint: {
+        'circle-color': ['get', 'color'],
+        'circle-radius': ['case', ['==', ['get', 'isSelected'], 1], 16, 14],
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+
+    // 5. Company 2-letter monogram labels inside pins
+    map.addLayer({
+      id: PIN_LABEL_LAYER_ID,
+      type: 'symbol',
+      source: SOURCE_ID,
+      filter: ['!', ['has', 'point_count']],
+      layout: {
+        'text-field': ['get', 'shortCode'],
+        'text-size': 10,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': '#ffffff',
+      },
+    });
+  }, []);
+
+  // Initialize MapLibre GL map once and subscribe to style.load, moveend, click, hover
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -90,41 +258,102 @@ export function RadarMap({
       onBoundsChangeRef.current(extractBounds(map));
     };
 
+    map.on('style.load', () => {
+      ensureCompanyLayers(map);
+    });
+
+    map.on('load', () => {
+      ensureCompanyLayers(map);
+      emitBounds();
+    });
+
     map.on('moveend', emitBounds);
-    map.on('load', emitBounds);
+
     map.on('error', (e) => {
       console.error('[MapLibre Error]', e.error ?? e);
     });
 
+    // Click cluster -> smoothly zoom in to expand
+    map.on('click', CLUSTER_LAYER_ID, async (e) => {
+      const features = map.queryRenderedFeatures(e.point, { layers: [CLUSTER_LAYER_ID] });
+      const cluster = features[0];
+      if (!cluster) return;
+
+      const clusterId = cluster.properties?.cluster_id as number | undefined;
+      const source = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (clusterId === undefined || !source) return;
+
+      try {
+        const zoom = await source.getClusterExpansionZoom(clusterId);
+        const coords = (cluster.geometry as { coordinates: [number, number] }).coordinates;
+        map.easeTo({ center: coords, zoom: Math.min(zoom + 0.6, 16), duration: 550 });
+      } catch {
+        const coords = (cluster.geometry as { coordinates: [number, number] }).coordinates;
+        map.easeTo({ center: coords, zoom: map.getZoom() + 2, duration: 550 });
+      }
+    });
+
+    // Click individual pin -> open Company Intelligence Drawer
+    map.on('click', PIN_LAYER_ID, (e) => {
+      const feature = e.features?.[0];
+      const id = feature?.properties?.id as string | undefined;
+      if (!id) return;
+      const pin = pinsRef.current.find((p) => p.id === id) ?? null;
+      onSelectPinRef.current(pin);
+    });
+
+    // Click empty map area -> close drawer
     map.on('click', (e) => {
-      const target = e.originalEvent.target as HTMLElement | null;
-      if (!target?.closest('.hire-pin')) {
+      const hits = map.queryRenderedFeatures(e.point, {
+        layers: [CLUSTER_LAYER_ID, PIN_LAYER_ID].filter((id) => Boolean(map.getLayer(id))),
+      });
+      if (hits.length === 0) {
         onSelectPinRef.current(null);
       }
     });
 
-    mapRef.current = map;
+    // Hover interactions for pins and clusters
+    map.on('mousemove', PIN_LAYER_ID, (e) => {
+      map.getCanvas().style.cursor = 'pointer';
+      const f = e.features?.[0];
+      if (!f?.properties) return;
+      const openings = Number(f.properties.fresherOpenings || 0);
+      setHoverInfo({
+        x: e.point.x,
+        y: e.point.y,
+        name: String(f.properties.name || ''),
+        subtitle: openings > 0 ? `${openings} roles` : String(f.properties.hub || ''),
+      });
+    });
 
-    // Emit initial viewport bounds right away so pins populate even before tile load completes
+    map.on('mouseleave', PIN_LAYER_ID, () => {
+      map.getCanvas().style.cursor = '';
+      setHoverInfo(null);
+    });
+
+    map.on('mouseenter', CLUSTER_LAYER_ID, () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+
+    map.on('mouseleave', CLUSTER_LAYER_ID, () => {
+      map.getCanvas().style.cursor = '';
+    });
+
+    mapRef.current = map;
     emitBounds();
 
     return () => {
-      map.off('moveend', emitBounds);
-      map.off('load', emitBounds);
-      markersRef.current.forEach(({ marker }) => marker.remove());
-      markersRef.current.clear();
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [ensureCompanyLayers]);
 
-  const handleBasemapChange = (next: BasemapKey) => {
-    setBasemap(next);
-    const target = BASEMAPS.find((b) => b.key === next);
-    if (target && mapRef.current) {
-      mapRef.current.setStyle(target.url);
-    }
-  };
+  // Update GeoJSON data whenever pins, selection, or layoff highlight changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    ensureCompanyLayers(map);
+  }, [pins, selectedCompanyId, highlightLayoffs, ensureCompanyLayers]);
 
   // Smooth flyTo when city quick-jump pill is clicked
   useEffect(() => {
@@ -150,105 +379,19 @@ export function RadarMap({
     const currentZoom = map.getZoom();
     map.easeTo({
       center: pin.coordinates,
-      zoom: Math.max(currentZoom, 12.2),
+      zoom: Math.max(currentZoom, 12.6),
       padding: { top: 110, bottom: 40, left: 40, right: 420 },
-      duration: 650,
+      duration: 600,
     });
   }, [selectedCompanyId, pins]);
 
-  // Sync company markers with viewport pins & selection state
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    const visibleIds = new Set(pins.map((p) => p.id));
-    markersRef.current.forEach((entry, id) => {
-      if (!visibleIds.has(id)) {
-        entry.marker.remove();
-        markersRef.current.delete(id);
-      }
-    });
-
-    pins.forEach((pin) => {
-      const isSelected = pin.id === selectedCompanyId;
-      const hasLayoff = pin.layoffCount > 0;
-      const hasHackathon = pin.hackathonCount > 0;
-
-      let entry = markersRef.current.get(pin.id);
-
-      if (!entry) {
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.id = `map-pin-${pin.id}`;
-        el.setAttribute('aria-label', `${pin.name} — ${pin.hub}`);
-        el.className = 'hire-pin group relative focus:outline-none';
-
-        el.addEventListener('click', (evt) => {
-          evt.stopPropagation();
-          const current = markersRef.current.get(pin.id);
-          if (current) {
-            onSelectPinRef.current(current.pin);
-          }
-        });
-
-        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-          .setLngLat(pin.coordinates)
-          .addTo(map);
-
-        entry = { marker, el, pin };
-        markersRef.current.set(pin.id, entry);
-      } else {
-        entry.pin = pin;
-        entry.marker.setLngLat(pin.coordinates);
-      }
-
-      const { el } = entry;
-      el.classList.toggle('is-selected', isSelected);
-
-      const isAlertEmphasized = hasLayoff && (highlightLayoffs || pin.hiringMomentum === 'Caution');
-
-      const bgColor = isAlertEmphasized
-        ? '#e11d48'
-        : pin.sector === 'IT'
-          ? '#1d4ed8'
-          : '#047857';
-
-      const ringStyle = isSelected
-        ? `0 0 0 3px #ffffff, 0 0 0 5.5px ${bgColor}, 0 12px 24px -4px rgba(15, 23, 42, 0.32)`
-        : '0 0 0 2px #ffffff, 0 6px 14px -2px rgba(15, 23, 42, 0.22)';
-
-      el.innerHTML = `
-        <div
-          style="
-            width: ${isSelected ? '38px' : '32px'};
-            height: ${isSelected ? '38px' : '32px'};
-            background: ${bgColor};
-            box-shadow: ${ringStyle};
-          "
-          class="relative flex items-center justify-center rounded-full text-white font-bold text-[11px] tracking-tight transition-all duration-150"
-        >
-          <span>${pin.shortCode}</span>
-          ${
-            hasLayoff
-              ? `<span title="Active Layoff Alert" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white"></span>`
-              : hasHackathon
-                ? `<span title="Open Hackathon" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white"></span>`
-                : ''
-          }
-        </div>
-        <div
-          class="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2 whitespace-nowrap rounded-lg bg-slate-900/95 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg transition-opacity duration-150 ${
-            isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-          }"
-        >
-          <span class="font-semibold">${pin.name}</span>
-          <span class="ml-1.5 text-slate-300 font-mono-data">${
-            pin.fresherOpenings > 0 ? `${pin.fresherOpenings} roles` : pin.hub
-          }</span>
-        </div>
-      `;
-    });
-  }, [pins, selectedCompanyId, highlightLayoffs]);
+  const handleBasemapChange = (next: BasemapKey) => {
+    setBasemap(next);
+    const target = BASEMAPS.find((b) => b.key === next);
+    if (target && mapRef.current) {
+      mapRef.current.setStyle(target.url);
+    }
+  };
 
   const handleZoomIn = () => mapRef.current?.zoomIn({ duration: 250 });
   const handleZoomOut = () => mapRef.current?.zoomOut({ duration: 250 });
@@ -270,6 +413,20 @@ export function RadarMap({
         aria-label="Interactive Hiring Intelligence Map"
       />
 
+      {/* Lightweight Floating Hover Tooltip */}
+      {hoverInfo && (
+        <div
+          style={{
+            left: `${hoverInfo.x}px`,
+            top: `${Math.max(hoverInfo.y - 18, 12)}px`,
+          }}
+          className="pointer-events-none fixed z-20 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg bg-slate-900/95 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg"
+        >
+          <span className="font-semibold">{hoverInfo.name}</span>
+          <span className="ml-1.5 text-slate-300 font-mono-data">{hoverInfo.subtitle}</span>
+        </div>
+      )}
+
       {/* Bottom-left Bento Legend + Basemap Switcher */}
       <div className="pointer-events-none fixed bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
         <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
@@ -282,8 +439,8 @@ export function RadarMap({
             <span className="font-medium text-slate-700">Non-IT / Core</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Hackathon</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-800 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">Cluster</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white shadow-xs" />

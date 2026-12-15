@@ -28,6 +28,7 @@ def run_pipeline(
     dry_run: bool = False,
     replace_existing: bool = False,
     export_sql_path: Optional[Path] = None,
+    with_events: bool = False,
 ) -> dict[str, int]:
     logger = configure_logging()
     selected = sources or ["ats", "workday", "adzuna", "jsearch"]
@@ -56,25 +57,41 @@ def run_pipeline(
     resolved_companies = resolve_records(raw_records)
     total_jobs = sum(len(c.jobs) for c in resolved_companies)
 
+    live_events = []
+    if with_events:
+        from workers.ingest_events import run as run_events
+
+        live_events = run_events(dry_run=True, limit=25)
+
     logger.info(
-        "Pipeline summary for %s | raw=%d -> resolved_companies=%d, unique_jobs=%d | by_handler=%s",
+        "Pipeline summary for %s | raw=%d -> resolved_companies=%d, unique_jobs=%d, events=%d | by_handler=%s",
         city,
         len(raw_records),
         len(resolved_companies),
         total_jobs,
+        len(live_events),
         handler_counts,
     )
 
     if export_sql_path is not None:
         stats = export_to_sql(
-            resolved_companies, output_path=export_sql_path, replace_existing=replace_existing
+            resolved_companies,
+            output_path=export_sql_path,
+            replace_existing=replace_existing,
+            events=live_events,
         )
-        logger.info("Exported SQL to %s (%d companies, %d jobs)", export_sql_path, stats["companies"], stats["jobs"])
+        logger.info(
+            "Exported SQL to %s (%d companies, %d jobs, %d events)",
+            export_sql_path,
+            stats["companies"],
+            stats["jobs"],
+            stats.get("events", 0),
+        )
         return stats
 
     if dry_run:
         logger.info("Dry-run complete (no database writes performed).")
-        return {"companies": len(resolved_companies), "jobs": total_jobs}
+        return {"companies": len(resolved_companies), "jobs": total_jobs, "events": len(live_events)}
 
     stats = load_to_supabase(resolved_companies, replace_existing=replace_existing)
     logger.info("Loaded into Supabase: %d companies, %d jobs", stats["companies"], stats["jobs"])
@@ -93,6 +110,7 @@ def main() -> None:
     parser.add_argument("--max-pages", type=int, default=2, help="Max pages per aggregator query")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and resolve without writing to Supabase")
     parser.add_argument("--replace", action="store_true", help="Replace existing companies/jobs before inserting")
+    parser.add_argument("--with-events", action="store_true", help="Also ingest live hackathon/campus drive feeds")
     parser.add_argument(
         "--export-sql",
         type=Path,
@@ -108,6 +126,7 @@ def main() -> None:
         dry_run=args.dry_run,
         replace_existing=args.replace,
         export_sql_path=args.export_sql,
+        with_events=args.with_events,
     )
 
 

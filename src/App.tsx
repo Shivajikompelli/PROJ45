@@ -4,7 +4,6 @@ import { CompanyDrawer } from './components/CompanyDrawer';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
-import { SEED_COMPANIES } from './data/companies';
 import {
   createDebouncedBoundsFetcher,
   fetchCompaniesInBounds,
@@ -131,20 +130,21 @@ export function App() {
     }
   }, []);
 
-  // Live signal counts for the current viewport pins (or seed totals before first bounds)
-  const signalCounts = useMemo(() => {
-    const sectorScoped =
-      filters.sector === 'All'
-        ? SEED_COMPANIES
-        : SEED_COMPANIES.filter((c) => c.sector === filters.sector);
+  // Live signal counts & total openings derived directly from current viewport pins
+  const signalCounts = useMemo(
+    () => ({
+      fresher: pins.filter((p) => p.fresherRoleCount > 0).length,
+      internship: pins.filter((p) => p.internshipCount > 0).length,
+      hackathons: pins.filter((p) => p.hackathonCount > 0).length,
+      layoffAlerts: pins.filter((p) => p.layoffCount > 0).length,
+    }),
+    [pins]
+  );
 
-    return {
-      fresher: sectorScoped.filter((c) => c.fresherRoles.length > 0).length,
-      internship: sectorScoped.filter((c) => c.internships.length > 0).length,
-      hackathons: sectorScoped.filter((c) => c.hackathons.length > 0).length,
-      layoffAlerts: sectorScoped.filter((c) => c.layoffAlerts.length > 0).length,
-    };
-  }, [filters.sector]);
+  const totalOpenings = useMemo(
+    () => pins.reduce((sum, p) => sum + p.fresherOpenings + p.internshipCount, 0),
+    [pins]
+  );
 
   const handleCitySelect = useCallback((city: CityKey) => {
     setFilters((prev) => ({ ...prev, city }));
@@ -204,7 +204,8 @@ export function App() {
       <TopFilterBar
         filters={filters}
         visibleCount={pins.length}
-        totalCount={SEED_COMPANIES.length}
+        totalOpenings={totalOpenings}
+        isDrawerOpen={Boolean(selectedPinId)}
         signalCounts={signalCounts}
         onCitySelect={handleCitySelect}
         onSectorChange={handleSectorChange}

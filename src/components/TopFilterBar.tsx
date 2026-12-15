@@ -14,7 +14,8 @@ import type { CityKey, FilterState, Sector } from '../types/company';
 interface TopFilterBarProps {
   filters: FilterState;
   visibleCount: number;
-  totalCount: number;
+  totalOpenings: number;
+  isDrawerOpen: boolean;
   signalCounts: {
     fresher: number;
     internship: number;
@@ -33,7 +34,8 @@ const SECTORS: Array<'All' | Sector> = ['All', 'IT', 'Non-IT'];
 export function TopFilterBar({
   filters,
   visibleCount,
-  totalCount,
+  totalOpenings,
+  isDrawerOpen,
   signalCounts,
   onCitySelect,
   onSectorChange,
@@ -50,7 +52,11 @@ export function TopFilterBar({
     filters.searchQuery.trim().length > 0;
 
   return (
-    <header className="pointer-events-none fixed top-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2">
+    <header
+      className={`pointer-events-none fixed top-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2 transition-all duration-300 ${
+        isDrawerOpen ? 'lg:pr-[432px]' : ''
+      }`}
+    >
       {/* Row 1: Brand + Search + City Quick-Jump Bento Bar */}
       <div className="flex flex-wrap items-center gap-2">
         {/* Brand & Live Count Cell */}
@@ -71,9 +77,12 @@ export function TopFilterBar({
 
           <div className="h-6 w-px bg-slate-200" />
 
-          <div className="flex items-baseline gap-1 font-mono-data">
+          <div className="flex items-baseline gap-1.5 font-mono-data">
             <span className="text-sm font-semibold text-slate-900">{visibleCount}</span>
-            <span className="text-[11px] text-slate-400">/ {totalCount}</span>
+            <span className="text-[11px] text-slate-500">cos</span>
+            <span className="text-slate-300">·</span>
+            <span className="text-sm font-semibold text-blue-700">{totalOpenings}</span>
+            <span className="text-[11px] text-slate-500">roles</span>
           </div>
         </div>
 
