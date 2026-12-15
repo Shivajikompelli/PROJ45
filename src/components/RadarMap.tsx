@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { Layers, LocateFixed, Minus, Plus } from 'lucide-react';
 import { INITIAL_VIEWPORT } from '../data/cities';
 import type { CityViewport, CompanyPin, MapBounds } from '../types/company';
+
+// MapLibre GL v6 requires an explicit worker URL when bundled with Vite
+maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
 
 interface RadarMapProps {
   pins: CompanyPin[];
@@ -14,7 +17,25 @@ interface RadarMapProps {
   onBoundsChange: (bounds: MapBounds) => void;
 }
 
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+type BasemapKey = 'liberty' | 'voyager' | 'positron';
+
+const BASEMAPS: Array<{ key: BasemapKey; label: string; url: string }> = [
+  {
+    key: 'liberty',
+    label: 'Streets',
+    url: 'https://tiles.openfreemap.org/styles/liberty',
+  },
+  {
+    key: 'voyager',
+    label: 'Voyager',
+    url: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
+  },
+  {
+    key: 'positron',
+    label: 'Light',
+    url: 'https://tiles.openfreemap.org/styles/positron',
+  },
+];
 
 function extractBounds(map: maplibregl.Map): MapBounds {
   const b = map.getBounds();
@@ -35,6 +56,7 @@ export function RadarMap({
   onSelectPin,
   onBoundsChange,
 }: RadarMapProps) {
+  const [basemap, setBasemap] = useState<BasemapKey>('liberty');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<
@@ -58,7 +80,7 @@ export function RadarMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: MAP_STYLE,
+      style: BASEMAPS[0].url,
       center: INITIAL_VIEWPORT.center,
       zoom: INITIAL_VIEWPORT.zoom,
       attributionControl: { compact: true },
@@ -70,6 +92,9 @@ export function RadarMap({
 
     map.on('moveend', emitBounds);
     map.on('load', emitBounds);
+    map.on('error', (e) => {
+      console.error('[MapLibre Error]', e.error ?? e);
+    });
 
     map.on('click', (e) => {
       const target = e.originalEvent.target as HTMLElement | null;
@@ -92,6 +117,14 @@ export function RadarMap({
       mapRef.current = null;
     };
   }, []);
+
+  const handleBasemapChange = (next: BasemapKey) => {
+    setBasemap(next);
+    const target = BASEMAPS.find((b) => b.key === next);
+    if (target && mapRef.current) {
+      mapRef.current.setStyle(target.url);
+    }
+  };
 
   // Smooth flyTo when city quick-jump pill is clicked
   useEffect(() => {
@@ -237,23 +270,48 @@ export function RadarMap({
         aria-label="Interactive Hiring Intelligence Map"
       />
 
-      {/* Bottom-left Bento Legend */}
-      <div className="bento-surface pointer-events-auto fixed bottom-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
-        <div className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-blue-700 ring-2 ring-white shadow-xs" />
-          <span className="font-medium text-slate-700">IT Sector</span>
+      {/* Bottom-left Bento Legend + Basemap Switcher */}
+      <div className="pointer-events-none fixed bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
+        <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-700 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">IT Sector</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-700 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">Non-IT / Core</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">Hackathon</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">Layoff Alert</span>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-700 ring-2 ring-white shadow-xs" />
-          <span className="font-medium text-slate-700">Non-IT / Core</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white shadow-xs" />
-          <span className="font-medium text-slate-700">Hackathon</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white shadow-xs" />
-          <span className="font-medium text-slate-700">Layoff Alert</span>
+
+        <div
+          role="group"
+          aria-label="Map style switcher"
+          className="bento-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1 text-xs"
+        >
+          <Layers className="ml-2 mr-0.5 h-3.5 w-3.5 text-slate-400" />
+          {BASEMAPS.map((item) => (
+            <button
+              key={item.key}
+              id={`basemap-${item.key}`}
+              type="button"
+              onClick={() => handleBasemapChange(item.key)}
+              className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                basemap === item.key
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       </div>
 
