@@ -1,18 +1,23 @@
-name: Sync HireRadar Live Jobs, Events & Layoffs
+name: Sync HireRadar Multi-City Jobs, Directory, Events & Layoffs
 
 on:
   schedule:
-    # Run every 6 hours (UTC)
+    # Run every 6 hours (UTC) automatically
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
-      city:
-        description: 'Target city to sync'
+      cities:
+        description: 'Comma-separated target cities to sync'
         required: false
-        default: 'Hyderabad'
+        default: 'Hyderabad,Bengaluru,Pune,Chennai,NCR,Mumbai'
+      sync_directory:
+        description: 'Also refresh permanent Global + India Wikidata company directory'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
-  sync-hyderabad:
+  sync-hire-radar:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,26 +32,38 @@ jobs:
       - name: Install worker dependencies
         run: pip install -r workers/requirements.txt
 
-      - name: Run Multi-Source Job Ingestion Pipeline
+      - name: Sync Permanent Global & India Company Directory (Optional / Weekly)
+        if: ${{ github.event.inputs.sync_directory == 'true' || (github.event_name == 'schedule' && github.run_number % 28 == 0) }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python3 -m workers.ingest_directory \
+            --skip-osm \
+            --wikidata-limit 750 \
+            --write-supabase
+
+      - name: Run 4-Tier Multi-City Job Ingestion Pipeline
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
         run: |
           python3 -m workers.sync_pipeline \
-            --city "${{ github.event.inputs.city || 'Hyderabad' }}" \
-            --sources ats,workday,amazon,oracle_hcm,adzuna,jsearch \
-            --max-pages 3
+            --cities "${{ github.event.inputs.cities || 'Hyderabad,Bengaluru,Pune,Chennai,NCR,Mumbai' }}" \
+            --sources ats,workday,amazon,oracle_hcm,adzuna,jooble,linkedin_guest \
+            --max-pages 2
 
-      - name: Ingest Live Hackathons & Campus Drives
+      - name: Ingest Live Global & India Hackathons (Devpost, Unstop, HackerEarth, Devfolio, Luma)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python3 -m workers.ingest_events --limit 40
+        run: python3 -m workers.ingest_events --limit 120
 
       - name: Scan Google News for Layoffs & Hiring Freezes
+        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -55,9 +72,8 @@ jobs:
           OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
         run: python3 -m workers.ingest_layoffs
 
-      - name: Expire Stale Roles Unseen for 72+ Hours
+      - name: Run Stale-Job Reaper (404/410 Link Check + 21-Day TTL Pruning)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          python3 -c "from workers.pipeline.loader import expire_stale_jobs; print('Expired stale roles:', expire_stale_jobs(72))"
+        run: python3 -m workers.reaper --link-sample 50

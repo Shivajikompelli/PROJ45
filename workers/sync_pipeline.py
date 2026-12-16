@@ -98,18 +98,60 @@ def run_pipeline(
     return stats
 
 
+def run_multi_city_pipeline(
+    cities: list[str],
+    sources: Optional[list[str]] = None,
+    max_pages: int = 2,
+    dry_run: bool = False,
+    replace_existing: bool = False,
+    export_sql_path: Optional[Path] = None,
+    with_events: bool = False,
+) -> dict[str, int]:
+    """Run the 3-layer ingestion pipeline across multiple cities in sequence."""
+    logger = configure_logging()
+    totals = {"companies": 0, "jobs": 0, "events": 0}
+    for idx, city in enumerate(cities):
+        logger.info("=== [%d/%d] Syncing city: %s ===", idx + 1, len(cities), city)
+        stats = run_pipeline(
+            city=city,
+            sources=sources,
+            max_pages=max_pages,
+            dry_run=dry_run,
+            replace_existing=(replace_existing and idx == 0),
+            export_sql_path=(export_sql_path if len(cities) == 1 else None),
+            with_events=(with_events and idx == 0),
+        )
+        totals["companies"] += stats.get("companies", 0)
+        totals["jobs"] += stats.get("jobs", 0)
+        totals["events"] += stats.get("events", 0)
+    logger.info(
+        "Multi-city sync complete (%s) | total_companies=%d, total_jobs=%d, events=%d",
+        ", ".join(cities),
+        totals["companies"],
+        totals["jobs"],
+        totals["events"],
+    )
+    return totals
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="HireRadar 3-layer multi-source job ingestion pipeline.")
-    parser.add_argument("--city", type=str, default="Hyderabad", help="Target city (e.g. Hyderabad, Bengaluru, Pune)")
+    parser.add_argument("--city", type=str, default="Hyderabad", help="Single target city (e.g. Hyderabad)")
+    parser.add_argument(
+        "--cities",
+        type=str,
+        default=None,
+        help="Comma-separated list of cities (overrides --city, e.g. Hyderabad,Bengaluru,Pune,Chennai,NCR,Mumbai)",
+    )
     parser.add_argument(
         "--sources",
         type=str,
-        default="ats,workday,amazon,eightfold,adzuna,jsearch",
-        help="Comma-separated handlers: ats,workday,amazon,eightfold,adzuna,jsearch",
+        default="ats,workday,amazon,oracle_hcm,adzuna,jooble,linkedin_guest",
+        help="Comma-separated handlers: ats,workday,amazon,oracle_hcm,adzuna,jooble,linkedin_guest",
     )
     parser.add_argument("--max-pages", type=int, default=2, help="Max pages per aggregator query")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and resolve without writing to Supabase")
-    parser.add_argument("--replace", action="store_true", help="Replace existing companies/jobs before inserting")
+    parser.add_argument("--replace", action="store_true", help="Refresh active jobs while preserving directory companies")
     parser.add_argument("--with-events", action="store_true", help="Also ingest live hackathon/campus drive feeds")
     parser.add_argument(
         "--export-sql",
@@ -119,15 +161,27 @@ def main() -> None:
     )
     args = parser.parse_args()
     source_list = [s.strip().lower() for s in args.sources.split(",") if s.strip()]
-    run_pipeline(
-        city=args.city,
-        sources=source_list,
-        max_pages=args.max_pages,
-        dry_run=args.dry_run,
-        replace_existing=args.replace,
-        export_sql_path=args.export_sql,
-        with_events=args.with_events,
-    )
+    if args.cities:
+        city_list = [c.strip() for c in args.cities.split(",") if c.strip()]
+        run_multi_city_pipeline(
+            cities=city_list,
+            sources=source_list,
+            max_pages=args.max_pages,
+            dry_run=args.dry_run,
+            replace_existing=args.replace,
+            export_sql_path=args.export_sql,
+            with_events=args.with_events,
+        )
+    else:
+        run_pipeline(
+            city=args.city,
+            sources=source_list,
+            max_pages=args.max_pages,
+            dry_run=args.dry_run,
+            replace_existing=args.replace,
+            export_sql_path=args.export_sql,
+            with_events=args.with_events,
+        )
 
 
 if __name__ == "__main__":

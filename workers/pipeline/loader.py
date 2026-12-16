@@ -34,9 +34,11 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
         )
 
     if replace_existing:
-        logger.info("Clearing existing companies & job_intakes before loading fresh batch...")
+        logger.info("Refreshing live job_intakes while preserving permanent directory companies...")
         client.table("job_intakes").delete().neq("id", "__none__").execute()
-        client.table("companies").delete().neq("id", "__none__").execute()
+        client.table("companies").update(
+            {"fresher_count": 0, "intern_count": 0, "total_open_roles": 0}
+        ).neq("id", "__none__").execute()
 
     company_rows: list[dict[str, Any]] = []
     job_rows: list[dict[str, Any]] = []
