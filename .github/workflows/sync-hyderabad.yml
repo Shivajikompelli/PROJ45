@@ -33,15 +33,18 @@ jobs:
         run: pip install -r workers/requirements.txt
 
       - name: Sync Permanent Global & India Company Directory (Optional / Weekly)
-        if: ${{ github.event.inputs.sync_directory == 'true' || (github.event_name == 'schedule' && github.run_number % 28 == 0) }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          python3 -m workers.ingest_directory \
-            --skip-osm \
-            --wikidata-limit 750 \
-            --write-supabase
+          if [ "${{ github.event.inputs.sync_directory }}" = "true" ] || [ "$(date -u +%u%H)" = "700" ]; then
+            python3 -m workers.ingest_directory \
+              --skip-osm \
+              --wikidata-limit 750 \
+              --write-supabase
+          else
+            echo "Skipping weekly directory sync (runs Sundays 00:00 UTC or when sync_directory=true)"
+          fi
 
       - name: Run 4-Tier Multi-City Job Ingestion Pipeline
         env:
