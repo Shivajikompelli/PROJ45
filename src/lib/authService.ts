@@ -52,41 +52,44 @@ export interface SponsoredSlot {
 
 export const FALLBACK_SPONSORED_SLOTS: SponsoredSlot[] = [
   {
-    id: 'fallback-drawer-dsa',
+    id: 'fallback-drawer-coursera-tech',
     isFallback: true,
     slotLocation: 'company_drawer',
-    sponsorName: 'Interview Prep Partner',
-    headline: 'Master DSA & System Design for 2026 Interviews',
+    sponsorName: 'Coursera',
+    headline: 'Earn Industry-Recognized Tech Certificates on Coursera',
     description:
-      'Company-tagged coding patterns, system design roadmaps, and mock interviews for Tier-1 MNC & GCC roles.',
-    ctaText: 'Start Free Roadmap',
-    targetUrl: 'https://neetcode.io/roadmap',
+      'Build job-ready skills in Full-Stack, AI/ML, Data Analytics & Cloud with courses from Google, Meta, IBM & AWS.',
+    ctaText: 'Explore Coursera',
+    targetUrl:
+      'https://linksredirect.com/?cid=342842&source=linkkit&url=https%3A%2F%2Fwww.coursera.org%2F',
     targetRoles: ['Full Stack', 'Java Backend', 'AI/ML', 'Data Analytics'],
     targetCities: ['Hyderabad', 'Bengaluru', 'Pune', 'Chennai', 'NCR'],
   },
   {
-    id: 'fallback-drawer-cloud',
+    id: 'fallback-drawer-coursera-cloud',
     isFallback: true,
     slotLocation: 'company_drawer',
-    sponsorName: 'Cloud Career Partner',
-    headline: 'Get AWS / GCP Certified & Boost Shortlists',
+    sponsorName: 'Coursera',
+    headline: 'Stand Out to Recruiters With Cloud & GenAI Certifications',
     description:
-      'Hands-on cloud architecture and GenAI skill badges recognized by Hyderabad & Bengaluru GCC recruiters.',
-    ctaText: 'Explore Certifications',
-    targetUrl: 'https://cloud.google.com/learn/certification',
+      'Hands-on Professional Certificates from Google Cloud, AWS & DeepLearning.AI trusted by top MNC & GCC hiring teams.',
+    ctaText: 'View Certificates',
+    targetUrl:
+      'https://linksredirect.com/?cid=342842&source=linkkit&url=https%3A%2F%2Fwww.coursera.org%2F',
     targetRoles: ['Cloud / DevOps', 'AI/ML', 'Java Backend', 'Core Engineering'],
     targetCities: ['Hyderabad', 'Bengaluru', 'Pune', 'Mumbai'],
   },
   {
-    id: 'fallback-hackathons-kit',
+    id: 'fallback-hackathons-coursera',
     isFallback: true,
     slotLocation: 'hackathons_panel',
-    sponsorName: 'Hackathon Prep Partner',
-    headline: 'Build Winning AI & Full-Stack Hackathon Prototypes',
+    sponsorName: 'Coursera',
+    headline: 'Level Up Your AI, Cloud & Full-Stack Skills Before Your Next Hackathon',
     description:
-      'Starter templates, API credits, and pitch checklists used by winning teams on Devpost & Unstop.',
-    ctaText: 'Get Starter Kit',
-    targetUrl: 'https://github.com/trending',
+      'Fast-track guided projects and specializations from top universities & tech leaders on Coursera.',
+    ctaText: 'Start Learning',
+    targetUrl:
+      'https://linksredirect.com/?cid=342842&source=linkkit&url=https%3A%2F%2Fwww.coursera.org%2F',
     targetRoles: ['Full Stack', 'AI/ML'],
     targetCities: ['Hyderabad', 'Bengaluru', 'Global'],
   },
