@@ -76,6 +76,29 @@ interface DbJobIntakeRow {
   openings: number;
   posted_ago: string;
   apply_url: string;
+  source_tier?: string | null;
+  source_list?: string[] | null;
+  duplicate_hits?: number | null;
+}
+
+export interface PipelineAuditStats {
+  source: 'supabase' | 'mock';
+  totalActiveJobs: number;
+  byTier: {
+    ATS_DIRECT: number;
+    WORKDAY_PORTAL: number;
+    AGGREGATOR_API: number;
+    LINKEDIN_GUEST: number;
+  };
+  totalDuplicatesMerged: number;
+  prunedLast7Days: number;
+  sampleMergedJobs: Array<{
+    id: string;
+    title: string;
+    sourceTier: string;
+    sourceList: string[];
+    duplicateHits: number;
+  }>;
 }
 
 interface DbTechEventRow {
@@ -266,9 +289,7 @@ export async function fetchCompanyDetails(
         .maybeSingle(),
       supabase
         .from('job_intakes')
-        .select(
-          'id, intake_type, title, compensation, batch_or_duration, work_mode, ppo_chance, skills, openings, posted_ago, apply_url'
-        )
+        .select('*')
         .eq('company_id', companyId)
         .eq('is_active', true),
       supabase
@@ -303,6 +324,9 @@ export async function fetchCompanyDetails(
       openings: item.openings,
       postedAgo: item.posted_ago,
       applyUrl: item.apply_url,
+      sourceTier: item.source_tier ?? undefined,
+      sourceList: item.source_list ?? undefined,
+      duplicateHits: item.duplicate_hits ?? 0,
     });
 
     const fresherRoles: FresherRole[] = intakes
@@ -324,6 +348,9 @@ export async function fetchCompanyDetails(
         skills: item.skills ?? [],
         postedAgo: item.posted_ago,
         applyUrl: item.apply_url,
+        sourceTier: item.source_tier ?? undefined,
+        sourceList: item.source_list ?? undefined,
+        duplicateHits: item.duplicate_hits ?? 0,
       }));
 
     const hackathons: HackathonEvent[] = events.map((ev) => ({
@@ -419,4 +446,120 @@ export function createDebouncedBoundsFetcher(delayMs = MOVEEND_DEBOUNCE_MS) {
       requestSeq += 1;
     },
   };
+}
+
+/**
+ * Queries Supabase `job_intakes` for live 4-tier ingestion counts, deduplicated
+ * cross-posted merges, and stale jobs pruned in the last 7 days.
+ */
+export async function fetchPipelineAuditStats(): Promise<PipelineAuditStats> {
+  const emptyByTier = {
+    ATS_DIRECT: 0,
+    WORKDAY_PORTAL: 0,
+    AGGREGATOR_API: 0,
+    LINKEDIN_GUEST: 0,
+  };
+
+  if (!isSupabaseConfigured || !supabase) {
+    const mockTotal = SEED_COMPANIES.reduce(
+      (sum, c) => sum + c.fresherRoles.length + c.internships.length,
+      0
+    );
+    return {
+      source: 'mock',
+      totalActiveJobs: mockTotal,
+      byTier: { ...emptyByTier, ATS_DIRECT: mockTotal },
+      totalDuplicatesMerged: 0,
+      prunedLast7Days: 0,
+      sampleMergedJobs: [],
+    };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('job_intakes')
+      .select('id, title, source_tier, source_list, duplicate_hits, is_active, closed_at')
+      .limit(2000);
+
+    if (error || !data) {
+      // Fallback if provenance columns aren't migrated yet
+      const basic = await supabase
+        .from('job_intakes')
+        .select('id, is_active')
+        .limit(2000);
+      const activeCount = (basic.data ?? []).filter((r) => r.is_active).length;
+      return {
+        source: 'supabase',
+        totalActiveJobs: activeCount,
+        byTier: { ...emptyByTier, ATS_DIRECT: activeCount },
+        totalDuplicatesMerged: 0,
+        prunedLast7Days: 0,
+        sampleMergedJobs: [],
+      };
+    }
+
+    const byTier = { ...emptyByTier };
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    let totalActiveJobs = 0;
+    let totalDuplicatesMerged = 0;
+    let prunedLast7Days = 0;
+    const sampleMergedJobs: PipelineAuditStats['sampleMergedJobs'] = [];
+
+    for (const row of data as Array<{
+      id: string;
+      title: string;
+      source_tier?: string | null;
+      source_list?: string[] | null;
+      duplicate_hits?: number | null;
+      is_active: boolean;
+      closed_at?: string | null;
+    }>) {
+      if (row.is_active) {
+        totalActiveJobs += 1;
+        const tier = (row.source_tier || 'ATS_DIRECT') as keyof typeof byTier;
+        if (tier in byTier) {
+          byTier[tier] += 1;
+        } else {
+          byTier.ATS_DIRECT += 1;
+        }
+        const hits = Number(row.duplicate_hits || 0);
+        const list = row.source_list && row.source_list.length > 0 ? row.source_list : [tier];
+        if (hits > 0 || list.length > 1) {
+          totalDuplicatesMerged += Math.max(hits, list.length - 1);
+          if (sampleMergedJobs.length < 8) {
+            sampleMergedJobs.push({
+              id: row.id,
+              title: row.title,
+              sourceTier: tier,
+              sourceList: list,
+              duplicateHits: Math.max(hits, list.length - 1),
+            });
+          }
+        }
+      } else if (row.closed_at) {
+        const closedMs = Date.parse(row.closed_at);
+        if (!Number.isNaN(closedMs) && closedMs >= sevenDaysAgo) {
+          prunedLast7Days += 1;
+        }
+      }
+    }
+
+    return {
+      source: 'supabase',
+      totalActiveJobs,
+      byTier,
+      totalDuplicatesMerged,
+      prunedLast7Days,
+      sampleMergedJobs,
+    };
+  } catch {
+    return {
+      source: 'mock',
+      totalActiveJobs: 0,
+      byTier: emptyByTier,
+      totalDuplicatesMerged: 0,
+      prunedLast7Days: 0,
+      sampleMergedJobs: [],
+    };
+  }
 }

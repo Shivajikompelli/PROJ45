@@ -52,6 +52,7 @@ def _format_inr_salary(sal_min: Any, sal_max: Any) -> Optional[str]:
 
 class AdzunaHandler(BaseJobHandler):
     name = "adzuna"
+    source_tier = "AGGREGATOR_API"
 
     def __init__(
         self,
@@ -62,6 +63,7 @@ class AdzunaHandler(BaseJobHandler):
         self.app_id = app_id or os.getenv("ADZUNA_APP_ID", "")
         self.app_key = app_key or os.getenv("ADZUNA_APP_KEY", "")
         self.results_per_page = results_per_page
+        self.last_status = "OK" if (self.app_id and self.app_key) else "Auth Missing"
 
     def is_configured(self) -> bool:
         return bool(self.app_id and self.app_key)
@@ -73,12 +75,14 @@ class AdzunaHandler(BaseJobHandler):
         max_pages: int = 2,
     ) -> list[RawJobRecord]:
         if not self.is_configured():
-            logger.info("Skipping AdzunaHandler (ADZUNA_APP_ID / ADZUNA_APP_KEY not set)")
+            self.last_status = "Auth Missing"
+            logger.warning("Skipping AdzunaHandler (ADZUNA_APP_ID / ADZUNA_APP_KEY not set)")
             return []
 
         search_queries = queries or DEFAULT_QUERIES
         records: list[RawJobRecord] = []
         seen_ids: set[str] = set()
+        self.last_status = "OK"
 
         for q in search_queries:
             for page in range(1, max_pages + 1):
@@ -104,9 +108,14 @@ class AdzunaHandler(BaseJobHandler):
                     body = exc.read().decode("utf-8", errors="replace")[:180]
                     logger.warning("Adzuna HTTP %s for query '%s' p%d: %s", exc.code, q, page, body)
                     if exc.code in (401, 403):
+                        self.last_status = "Auth Missing"
+                        return records
+                    if exc.code == 429:
+                        self.last_status = "Rate Limited"
                         return records
                     break
                 except Exception as exc:
+                    self.last_status = "Error"
                     logger.warning("Adzuna error for query '%s' p%d: %s", q, page, exc)
                     break
 
@@ -132,6 +141,7 @@ class AdzunaHandler(BaseJobHandler):
                     records.append(
                         RawJobRecord(
                             source=self.name,
+                            source_tier="AGGREGATOR_API",
                             external_id=ext_id,
                             company_name=company_name,
                             title=title,

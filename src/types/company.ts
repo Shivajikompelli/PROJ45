@@ -25,6 +25,9 @@ export interface FresherRole {
   openings: number;
   postedAgo: string;
   applyUrl: string;
+  sourceTier?: string;
+  sourceList?: string[];
+  duplicateHits?: number;
 }
 
 export interface InternshipRole {
@@ -36,6 +39,9 @@ export interface InternshipRole {
   skills: string[];
   postedAgo: string;
   applyUrl: string;
+  sourceTier?: string;
+  sourceList?: string[];
+  duplicateHits?: number;
 }
 
 export interface HackathonEvent {

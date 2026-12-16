@@ -24,9 +24,11 @@ logger = logging.getLogger("hire_radar.handlers.ats")
 
 class AtsBoardsHandler(BaseJobHandler):
     name = "ats"
+    source_tier = "ATS_DIRECT"
 
     def __init__(self, seed_path: Path = DEFAULT_SEED_PATH) -> None:
         self.seed_path = seed_path
+        self.last_status = "OK"
 
     def fetch(
         self,
@@ -36,6 +38,7 @@ class AtsBoardsHandler(BaseJobHandler):
     ) -> list[RawJobRecord]:
         companies = load_companies_seed(self.seed_path)
         records: list[RawJobRecord] = []
+        self.last_status = "OK"
 
         for c in companies:
             if city and c.get("city", "").lower() != city.lower():
@@ -64,6 +67,7 @@ class AtsBoardsHandler(BaseJobHandler):
                 records.append(
                     RawJobRecord(
                         source=provider,
+                        source_tier="ATS_DIRECT",
                         external_id=job.external_id,
                         company_name=c["name"],
                         title=job.title,

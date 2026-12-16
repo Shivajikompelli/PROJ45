@@ -99,6 +99,7 @@ def match_canonical_hyderabad_company(name: str, city: str) -> Optional[dict[str
 class ResolvedJob:
     id: str
     company_id: str
+    fingerprint: str
     intake_type: str  # 'fresher' | 'internship' | 'walk_in' | 'experienced'
     category: str  # 'Fresher' | 'Internship' | 'Walk-In' | 'Experienced'
     title: str
@@ -109,6 +110,19 @@ class ResolvedJob:
     posted_ago: str
     apply_url: str
     source: str
+    source_tier: str
+    source_list: list[str] = field(default_factory=list)
+    duplicate_hits: int = 0
+    last_seen_sync_id: Optional[str] = None
+    application_deadline: Optional[str] = None
+
+
+def compute_job_fingerprint(company_id: str, title: str, city: str) -> str:
+    """Deterministic SHA-256 of company_id + normalized_title + normalized_city."""
+    norm_title = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    norm_city = re.sub(r"[^a-z0-9]+", " ", (city or "").lower()).strip()
+    payload = f"{company_id}|{norm_title}|{norm_city}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -200,7 +214,10 @@ def infer_hub_and_coords(
     return (hub_hint or city, j_lat, j_lng)
 
 
-def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
+def resolve_records(
+    raw_jobs: list[RawJobRecord],
+    sync_run_id: Optional[str] = None,
+) -> list[ResolvedCompany]:
     """Group, canonicalize, classify, and deduplicate raw jobs across all handlers."""
     grouped: dict[str, list[RawJobRecord]] = {}
     for rec in raw_jobs:
@@ -270,26 +287,24 @@ def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
             hint=sector_hint,
         )
 
-        # Deduplicate jobs per company by normalized title
-        seen_titles: set[str] = set()
-        resolved_jobs: list[ResolvedJob] = []
-        fresher_count = 0
-        intern_count = 0
+        # Deterministic SHA-256 deduplication & priority merging across sources
+        # Priority: ATS_DIRECT (4) > WORKDAY_PORTAL (3) > AGGREGATOR_API (2) > LINKEDIN_GUEST (1)
+        from workers.handlers.base import SOURCE_TIER_PRIORITY
+
+        jobs_by_fp: dict[str, ResolvedJob] = {}
         sources: set[str] = set()
 
         for rec in records:
             sources.add(rec.source)
             title_norm = re.sub(r"[^a-z0-9]+", " ", rec.title.lower()).strip()
-            if not title_norm or title_norm in seen_titles:
+            if not title_norm:
                 continue
-            seen_titles.add(title_norm)
+
+            fp = compute_job_fingerprint(company_id, rec.title, city)
+            rec_tier = rec.source_tier or "ATS_DIRECT"
+            rec_priority = SOURCE_TIER_PRIORITY.get(rec_tier, 0)
 
             category = classify_job(rec.title, rec.description)
-            if category in ("Fresher", "Walk-In"):
-                fresher_count += 1
-            elif category == "Internship":
-                intern_count += 1
-
             intake_type_map = {
                 "Fresher": "fresher",
                 "Internship": "internship",
@@ -306,26 +321,61 @@ def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
                 else ("2025 / 2026" if category in ("Fresher", "Internship") else f"Live ({rec.source.title()})")
             )
 
-            job_hash = hashlib.sha1(f"{company_id}:{title_norm}".encode("utf-8")).hexdigest()[:10]
-            resolved_jobs.append(
-                ResolvedJob(
-                    id=f"{slugify(rec.source)[:10]}-{job_hash}",
-                    company_id=company_id,
-                    intake_type=intake_type,
-                    category=category,
-                    title=rec.title,
-                    compensation=comp_label,
-                    batch_or_duration=batch_label,
-                    work_mode=work_mode,
-                    skills=skills[:6],
-                    posted_ago=rec.posted_at or "Live",
-                    apply_url=rec.apply_url,
-                    source=rec.source,
-                )
+            existing = jobs_by_fp.get(fp)
+            if existing is not None:
+                # Duplicate detected across sources — merge instead of creating duplicate row
+                existing.duplicate_hits += 1
+                if rec_tier not in existing.source_list:
+                    existing.source_list.append(rec_tier)
+                    existing.source_list.sort(
+                        key=lambda t: SOURCE_TIER_PRIORITY.get(t, 0), reverse=True
+                    )
+
+                existing_priority = SOURCE_TIER_PRIORITY.get(existing.source_tier, 0)
+                # Priority rule: preserve highest-trust apply_url & source_tier
+                if rec_priority > existing_priority and rec.apply_url:
+                    existing.apply_url = rec.apply_url
+                    existing.source_tier = rec_tier
+                    existing.source = rec.source
+                elif not existing.apply_url and rec.apply_url:
+                    existing.apply_url = rec.apply_url
+
+                # Enrich compensation/skills if missing on existing
+                if existing.compensation in ("Fresher", "Experienced", "Internship", "Walk-In") and rec.compensation:
+                    existing.compensation = rec.compensation
+                merged_skills = list(dict.fromkeys([*existing.skills, *skills]))
+                existing.skills = merged_skills[:6]
+                if not existing.application_deadline and rec.application_deadline:
+                    existing.application_deadline = rec.application_deadline
+                continue
+
+            jobs_by_fp[fp] = ResolvedJob(
+                id=f"job-{fp[:16]}",
+                company_id=company_id,
+                fingerprint=fp,
+                intake_type=intake_type,
+                category=category,
+                title=rec.title,
+                compensation=comp_label,
+                batch_or_duration=batch_label,
+                work_mode=work_mode,
+                skills=skills[:6],
+                posted_ago=rec.posted_at or "Live",
+                apply_url=rec.apply_url,
+                source=rec.source,
+                source_tier=rec_tier,
+                source_list=[rec_tier],
+                duplicate_hits=0,
+                last_seen_sync_id=sync_run_id,
+                application_deadline=rec.application_deadline,
             )
 
+        resolved_jobs = list(jobs_by_fp.values())
         if not resolved_jobs:
             continue
+
+        fresher_count = sum(1 for j in resolved_jobs if j.intake_type in ("fresher", "walk_in"))
+        intern_count = sum(1 for j in resolved_jobs if j.intake_type == "internship")
 
         resolved_companies.append(
             ResolvedCompany(

@@ -87,10 +87,12 @@ DEFAULT_WORKDAY_TENANTS: list[dict[str, Any]] = [
 
 class WorkdayHandler(BaseJobHandler):
     name = "workday"
+    source_tier = "WORKDAY_PORTAL"
 
     def __init__(self, tenants: Optional[list[dict[str, Any]]] = None, page_size: int = 20) -> None:
         self.tenants = tenants or DEFAULT_WORKDAY_TENANTS
         self.page_size = page_size
+        self.last_status = "OK"
 
     def fetch(
         self,
@@ -99,6 +101,7 @@ class WorkdayHandler(BaseJobHandler):
         max_pages: int = 2,
     ) -> list[RawJobRecord]:
         records: list[RawJobRecord] = []
+        self.last_status = "OK"
 
         for t in self.tenants:
             base = f"https://{t['tenant']}.{t['wd']}.myworkdayjobs.com"
@@ -148,6 +151,7 @@ class WorkdayHandler(BaseJobHandler):
                     records.append(
                         RawJobRecord(
                             source=self.name,
+                            source_tier="WORKDAY_PORTAL",
                             external_id=f"wd-{t['tenant']}-{req_id}",
                             company_name=t["name"],
                             title=title,

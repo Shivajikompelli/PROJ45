@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Briefcase,
+  Database,
   GraduationCap,
   Radar,
   RotateCcw,
@@ -27,6 +28,7 @@ interface TopFilterBarProps {
   onToggleSignal: (key: 'fresher' | 'internship' | 'hackathons' | 'layoffAlerts') => void;
   onSearchChange: (value: string) => void;
   onResetFilters: () => void;
+  onOpenAuditModal: () => void;
 }
 
 const SECTORS: Array<'All' | Sector> = ['All', 'IT', 'Non-IT'];
@@ -42,6 +44,7 @@ export function TopFilterBar({
   onToggleSignal,
   onSearchChange,
   onResetFilters,
+  onOpenAuditModal,
 }: TopFilterBarProps) {
   const hasActiveFilters =
     filters.sector !== 'All' ||
@@ -261,6 +264,17 @@ export function TopFilterBar({
             </span>
           </button>
         </div>
+
+        {/* Subtle Data & Sync Status Trigger */}
+        <button
+          id="open-audit-modal-btn"
+          type="button"
+          onClick={onOpenAuditModal}
+          className="bento-surface pointer-events-auto flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+        >
+          <Database className="h-3.5 w-3.5 text-slate-400" />
+          <span>Data &amp; Sync Status</span>
+        </button>
 
         {/* Reset Filters Button */}
         {hasActiveFilters && (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { CompanyDrawer } from './components/CompanyDrawer';
+import { PipelineAuditModal } from './components/PipelineAuditModal';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
@@ -38,6 +39,7 @@ export function App() {
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<CompanyRecord | null>(null);
   const [isLoadingCompany, setIsLoadingCompany] = useState(false);
+  const [isAuditOpen, setIsAuditOpen] = useState(false);
 
   const mapBoundsRef = useRef<MapBounds | null>(null);
   const boundsFetcherRef = useRef(createDebouncedBoundsFetcher(MOVEEND_DEBOUNCE_MS));
@@ -212,6 +214,7 @@ export function App() {
         onToggleSignal={handleToggleSignal}
         onSearchChange={handleSearchChange}
         onResetFilters={handleResetFilters}
+        onOpenAuditModal={() => setIsAuditOpen(true)}
       />
 
       {hasBounds && pins.length === 0 && hasActiveFilters && (
@@ -234,6 +237,8 @@ export function App() {
         preferredTab={preferredTab}
         onClose={() => handleSelectPin(null)}
       />
+
+      <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
     </main>
   );
 }

@@ -49,6 +49,7 @@ create table if not exists public.companies (
   ats_slug text,
   fresher_count integer not null default 0 check (fresher_count >= 0),
   intern_count integer not null default 0 check (intern_count >= 0),
+  total_open_roles integer not null default 0 check (total_open_roles >= 0),
   careers_url text not null default '',
   tagline text not null default '',
   created_at timestamptz not null default now(),
@@ -78,14 +79,91 @@ create table if not exists public.job_intakes (
   openings integer not null default 1 check (openings >= 0),
   posted_ago text not null default 'Recently',
   apply_url text not null default '',
+  -- Deterministic deduplication & source provenance
+  fingerprint text,
+  source_tier text not null default 'ATS_DIRECT', -- ATS_DIRECT | WORKDAY_PORTAL | AGGREGATOR_API | LINKEDIN_GUEST
+  source_list text[] not null default ARRAY['ATS_DIRECT']::text[],
+  duplicate_hits integer not null default 0 check (duplicate_hits >= 0),
+  -- Stale-job pruning & mark-and-sweep metadata
+  last_seen_sync_id text,
+  application_deadline timestamptz,
   is_active boolean not null default true,
+  closed_at timestamptz,
   last_seen_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
 
+-- Idempotent column upgrades for existing deployments
+alter table public.companies
+  add column if not exists total_open_roles integer not null default 0;
+
+alter table public.job_intakes
+  add column if not exists fingerprint text,
+  add column if not exists source_tier text not null default 'ATS_DIRECT',
+  add column if not exists source_list text[] not null default ARRAY['ATS_DIRECT']::text[],
+  add column if not exists duplicate_hits integer not null default 0,
+  add column if not exists last_seen_sync_id text,
+  add column if not exists application_deadline timestamptz,
+  add column if not exists closed_at timestamptz,
+  add column if not exists last_seen_at timestamptz not null default now();
+
+create unique index if not exists idx_job_intakes_fingerprint
+  on public.job_intakes (fingerprint)
+  where fingerprint is not null;
+
 create index if not exists idx_job_intakes_company_type
   on public.job_intakes (company_id, intake_type)
   where is_active = true;
+
+create index if not exists idx_job_intakes_source_tier_active
+  on public.job_intakes (source_tier, is_active);
+
+-- Automatic company count sync trigger whenever job_intakes changes (incl. is_active flips)
+create or replace function public.sync_company_role_counts()
+returns trigger
+language plpgsql
+security definer
+as $$
+declare
+  target_company_id text;
+begin
+  target_company_id := coalesce(new.company_id, old.company_id);
+
+  update public.companies c
+  set
+    fresher_count = coalesce((
+      select count(*)::integer
+      from public.job_intakes ji
+      where ji.company_id = target_company_id
+        and ji.is_active = true
+        and ji.intake_type in ('fresher', 'walk_in')
+    ), 0),
+    intern_count = coalesce((
+      select count(*)::integer
+      from public.job_intakes ji
+      where ji.company_id = target_company_id
+        and ji.is_active = true
+        and ji.intake_type = 'internship'
+    ), 0),
+    total_open_roles = coalesce((
+      select count(*)::integer
+      from public.job_intakes ji
+      where ji.company_id = target_company_id
+        and ji.is_active = true
+    ), 0),
+    updated_at = now()
+  where c.id = target_company_id;
+
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists trg_job_intakes_sync_company_counts on public.job_intakes;
+create trigger trg_job_intakes_sync_company_counts
+after insert or update of is_active, intake_type, company_id or delete
+on public.job_intakes
+for each row
+execute function public.sync_company_role_counts();
 
 -- 5. Table: tech_events (Hackathons & Hiring Challenges)
 create table if not exists public.tech_events (

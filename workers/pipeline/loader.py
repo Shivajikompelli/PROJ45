@@ -60,6 +60,7 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                 "ats_provider": ",".join(sorted(c.sources)),
                 "fresher_count": c.fresher_count,
                 "intern_count": c.intern_count,
+                "total_open_roles": len(c.jobs),
                 "careers_url": c.careers_url,
                 "tagline": c.tagline,
             }
@@ -70,6 +71,7 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                 {
                     "id": j.id,
                     "company_id": c.id,
+                    "fingerprint": j.fingerprint,
                     "intake_type": j.intake_type,
                     "title": j.title,
                     "compensation": j.compensation,
@@ -80,7 +82,13 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                     "openings": 1,
                     "posted_ago": j.posted_ago,
                     "apply_url": j.apply_url,
+                    "source_tier": j.source_tier,
+                    "source_list": j.source_list or [j.source_tier],
+                    "duplicate_hits": j.duplicate_hits,
+                    "last_seen_sync_id": j.last_seen_sync_id,
+                    "application_deadline": j.application_deadline,
                     "is_active": True,
+                    "closed_at": None,
                 }
             )
 
@@ -101,10 +109,11 @@ def expire_stale_jobs(hours: int = 72) -> int:
     client = get_supabase_client()
     if client is None:
         return 0
+    now_iso = datetime.now(timezone.utc).isoformat()
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     res = (
         client.table("job_intakes")
-        .update({"is_active": False})
+        .update({"is_active": False, "closed_at": now_iso})
         .eq("is_active", True)
         .lt("last_seen_at", cutoff)
         .execute()
@@ -126,10 +135,6 @@ def export_to_sql(
         f"-- Companies: {len(companies)} | Live Jobs: {sum(len(c.jobs) for c in companies)} | Live Events: {len(event_list)}",
         "-- ============================================================================",
         "",
-        "-- Ensure enum values exist outside transaction block",
-        "alter type public.intake_type add value if not exists 'walk_in';",
-        "alter type public.intake_type add value if not exists 'experienced';",
-        "",
         "begin;",
         "",
         "alter table public.companies",
@@ -137,9 +142,17 @@ def export_to_sql(
         "  add column if not exists ats_provider text,",
         "  add column if not exists ats_slug text,",
         "  add column if not exists fresher_count integer not null default 0,",
-        "  add column if not exists intern_count integer not null default 0;",
+        "  add column if not exists intern_count integer not null default 0,",
+        "  add column if not exists total_open_roles integer not null default 0;",
         "",
         "alter table public.job_intakes",
+        "  add column if not exists fingerprint text,",
+        "  add column if not exists source_tier text not null default 'ATS_DIRECT',",
+        "  add column if not exists source_list text[] not null default ARRAY['ATS_DIRECT']::text[],",
+        "  add column if not exists duplicate_hits integer not null default 0,",
+        "  add column if not exists last_seen_sync_id text,",
+        "  add column if not exists application_deadline timestamptz,",
+        "  add column if not exists closed_at timestamptz,",
         "  add column if not exists last_seen_at timestamptz not null default now();",
         "",
         "alter table public.tech_events",
@@ -165,18 +178,20 @@ def export_to_sql(
     for c in companies:
         sources_str = ",".join(sorted(c.sources))
         lines.append(
-            f"insert into public.companies (id, name, short_code, sector, industry, city, hub, address, location, headcount_india, tier, hiring_momentum, stability_status, ats_provider, fresher_count, intern_count, careers_url, tagline) "
-            f"values ({_esc(c.id)}, {_esc(c.name)}, {_esc(c.short_code)}, {_esc(c.sector)}::public.company_sector, {_esc(c.industry)}, {_esc(c.city)}, {_esc(c.hub)}, {_esc(c.address)}, st_setsrid(st_makepoint({c.lng}, {c.lat}), 4326)::geography, 'Live Verified', 'Active Employer', 'Active Hiring'::public.hiring_momentum, 'Stable', {_esc(sources_str)}, {c.fresher_count}, {c.intern_count}, {_esc(c.careers_url)}, {_esc(c.tagline)}) "
-            f"on conflict (id) do update set fresher_count = excluded.fresher_count, intern_count = excluded.intern_count, updated_at = now();"
+            f"insert into public.companies (id, name, short_code, sector, industry, city, hub, address, location, headcount_india, tier, hiring_momentum, stability_status, ats_provider, fresher_count, intern_count, total_open_roles, careers_url, tagline) "
+            f"values ({_esc(c.id)}, {_esc(c.name)}, {_esc(c.short_code)}, {_esc(c.sector)}::public.company_sector, {_esc(c.industry)}, {_esc(c.city)}, {_esc(c.hub)}, {_esc(c.address)}, st_setsrid(st_makepoint({c.lng}, {c.lat}), 4326)::geography, 'Live Verified', 'Active Employer', 'Active Hiring'::public.hiring_momentum, 'Stable', {_esc(sources_str)}, {c.fresher_count}, {c.intern_count}, {len(c.jobs)}, {_esc(c.careers_url)}, {_esc(c.tagline)}) "
+            f"on conflict (id) do update set fresher_count = excluded.fresher_count, intern_count = excluded.intern_count, total_open_roles = excluded.total_open_roles, updated_at = now();"
         )
 
         for j in c.jobs:
             total_jobs += 1
             ppo_sql = _esc("Performance-based") if j.intake_type == "internship" else "null"
+            sync_sql = _esc(j.last_seen_sync_id) if j.last_seen_sync_id else "null"
+            src_list = j.source_list or [j.source_tier]
             lines.append(
-                f"insert into public.job_intakes (id, company_id, intake_type, title, compensation, batch_or_duration, work_mode, ppo_chance, skills, openings, posted_ago, apply_url, is_active) "
-                f"values ({_esc(j.id)}, {_esc(c.id)}, {_esc(j.intake_type)}::public.intake_type, {_esc(j.title)}, {_esc(j.compensation)}, {_esc(j.batch_or_duration)}, {_esc(j.work_mode)}, {ppo_sql}, {_sql_arr(j.skills)}, 1, {_esc(j.posted_ago)}, {_esc(j.apply_url)}, true) "
-                f"on conflict (id) do update set title = excluded.title, apply_url = excluded.apply_url, is_active = true;"
+                f"insert into public.job_intakes (id, company_id, fingerprint, intake_type, title, compensation, batch_or_duration, work_mode, ppo_chance, skills, openings, posted_ago, apply_url, source_tier, source_list, duplicate_hits, last_seen_sync_id, is_active, closed_at) "
+                f"values ({_esc(j.id)}, {_esc(c.id)}, {_esc(j.fingerprint)}, {_esc(j.intake_type)}::public.intake_type, {_esc(j.title)}, {_esc(j.compensation)}, {_esc(j.batch_or_duration)}, {_esc(j.work_mode)}, {ppo_sql}, {_sql_arr(j.skills)}, 1, {_esc(j.posted_ago)}, {_esc(j.apply_url)}, {_esc(j.source_tier)}, {_sql_arr(src_list)}, {j.duplicate_hits}, {sync_sql}, true, null) "
+                f"on conflict (id) do update set title = excluded.title, apply_url = excluded.apply_url, source_tier = excluded.source_tier, source_list = excluded.source_list, duplicate_hits = excluded.duplicate_hits, last_seen_sync_id = excluded.last_seen_sync_id, is_active = true, closed_at = null, last_seen_at = now();"
             )
 
     for ev in event_list:

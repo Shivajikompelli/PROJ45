@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CompanyRecord } from '../types/company';
+import { formatSourceBadge } from './PipelineAuditModal';
 
 type DrawerTab = 'fresher' | 'experienced' | 'internships' | 'hackathons' | 'layoffs';
 
@@ -352,6 +353,13 @@ export function CompanyDrawer({
                         ))}
                       </div>
 
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <ShieldCheck className="h-3 w-3" />
+                          {formatSourceBadge(role.sourceList, role.sourceTier)}
+                        </span>
+                      </div>
+
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                         <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
                         <a
@@ -413,6 +421,13 @@ export function CompanyDrawer({
                         ))}
                       </div>
 
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <ShieldCheck className="h-3 w-3" />
+                          {formatSourceBadge(role.sourceList, role.sourceTier)}
+                        </span>
+                      </div>
+
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                         <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
                         <a
@@ -469,6 +484,13 @@ export function CompanyDrawer({
                             {skill}
                           </span>
                         ))}
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <ShieldCheck className="h-3 w-3" />
+                          {formatSourceBadge(intern.sourceList, intern.sourceTier)}
+                        </span>
                       </div>
 
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
