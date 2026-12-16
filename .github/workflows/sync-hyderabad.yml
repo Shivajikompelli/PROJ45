@@ -40,7 +40,8 @@ jobs:
           if [ "${{ github.event.inputs.sync_directory }}" = "true" ] || [ "$(date -u +%u%H)" = "700" ]; then
             python3 -m workers.ingest_directory \
               --skip-osm \
-              --wikidata-limit 750 \
+              --countries IN,US,GB,DE,CA,SG,JP,AU,FR,NL,IE,AE \
+              --wikidata-limit 800 \
               --write-supabase
           else
             echo "Skipping weekly directory sync (runs Sundays 00:00 UTC or when sync_directory=true)"

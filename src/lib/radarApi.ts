@@ -216,7 +216,10 @@ export async function fetchCompaniesInBounds(
   }
 
   try {
-    const { data, error } = await supabase.rpc('get_companies_in_bounds', {
+    const zoom = bounds.zoom ?? 11;
+    const maxResults = zoom < 6 ? 350 : zoom < 10 ? 650 : 1200;
+
+    const baseParams = {
       min_lng: bounds.minLng,
       min_lat: bounds.minLat,
       max_lng: bounds.maxLng,
@@ -227,7 +230,19 @@ export async function fetchCompaniesInBounds(
       only_hackathons: filters.hackathons,
       only_layoffs: filters.layoffAlerts,
       search_query: filters.searchQuery.trim() || null,
+    };
+
+    let { data, error } = await supabase.rpc('get_companies_in_bounds', {
+      ...baseParams,
+      max_results: maxResults,
     });
+
+    // Graceful fallback if the 11-arg Track #3 RPC migration hasn't been applied yet
+    if (error && error.message?.includes('max_results')) {
+      const retry = await supabase.rpc('get_companies_in_bounds', baseParams);
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('[HireRadar] get_companies_in_bounds RPC failed; falling back to local seed:', error.message);

@@ -396,7 +396,7 @@ def fetch_wikidata_sparql(
             full_url,
             headers={"User-Agent": USER_AGENT, "Accept": "application/sparql-results+json"},
         )
-        with urllib.request.urlopen(req, timeout=40) as resp:
+        with urllib.request.urlopen(req, timeout=18) as resp:
             if resp.status != 200:
                 return f"HTTP {resp.status}", []
             rows = json.loads(resp.read().decode("utf-8")).get("results", {}).get("bindings", [])
@@ -503,6 +503,45 @@ LIMIT {limit}
     return fetch_wikidata_sparql("INDIA", sparql)
 
 
+GLOBAL_COUNTRY_QIDS: dict[str, tuple[str, str]] = {
+    "IN": ("Q668", "India"),
+    "US": ("Q30", "United States"),
+    "GB": ("Q145", "United Kingdom"),
+    "DE": ("Q183", "Germany"),
+    "CA": ("Q16", "Canada"),
+    "SG": ("Q334", "Singapore"),
+    "JP": ("Q17", "Japan"),
+    "AU": ("Q408", "Australia"),
+    "FR": ("Q142", "France"),
+    "NL": ("Q55", "Netherlands"),
+    "IE": ("Q27", "Ireland"),
+    "AE": ("Q878", "UAE"),
+}
+
+
+def fetch_wikidata_country_companies(
+    country_code: str, qid: str, limit: int = 600
+) -> tuple[str, list[DirectoryCompany]]:
+    """Fetch verified companies for a specific country with official websites & HQ coordinates."""
+    # Mega-economies have tens of thousands of Q4830453 rows; query Q891723 (public companies) first for instant indexed response
+    type_qid = "Q891723" if country_code in ("US", "GB", "DE", "JP", "FR") else "Q4830453"
+    sparql = f"""
+SELECT DISTINCT ?companyLabel ?website ?coord ?countryCode ?industryLabel ?employees ?hqLabel WHERE {{
+  ?company wdt:P31 wd:{type_qid} .
+  ?company wdt:P17 wd:{qid} .
+  ?company wdt:P856 ?website .
+  ?company wdt:P159 ?hq .
+  ?hq wdt:P625 ?coord .
+  BIND("{country_code}" AS ?countryCode)
+  OPTIONAL {{ ?company wdt:P1128 ?employees . }}
+  OPTIONAL {{ ?company wdt:P452 ?industry . }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+}}
+LIMIT {limit}
+"""
+    return fetch_wikidata_sparql(f"WD:{country_code}", sparql)
+
+
 def _esc(val: Any) -> str:
     return "'" + str(val or "").replace("'", "''") + "'"
 
@@ -577,13 +616,18 @@ def upsert_directory_supabase(companies: list[DirectoryCompany]) -> int:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%H:%M:%S")
-    parser = argparse.ArgumentParser(description="Ingest permanent global company directory from OSM + Wikidata.")
+    parser = argparse.ArgumentParser(description="Ingest permanent global company directory from Wikidata + OSM.")
+    parser.add_argument(
+        "--countries",
+        default="IN,US,GB,DE,CA,SG,JP,AU,FR,NL,IE,AE",
+        help="Comma-separated ISO country codes to ingest from Wikidata",
+    )
     parser.add_argument(
         "--hubs",
         default="hyderabad,bengaluru,pune,chennai,ncr,mumbai,sf,london,singapore",
-        help="Comma-separated OSM hub keys to fetch",
+        help="Comma-separated OSM hub keys to fetch (when --skip-osm is not set)",
     )
-    parser.add_argument("--wikidata-limit", type=int, default=600, help="Max enterprises per Wikidata query")
+    parser.add_argument("--wikidata-limit", type=int, default=800, help="Max companies per country query")
     parser.add_argument("--skip-osm", action="store_true", help="Skip OpenStreetMap Overpass queries")
     parser.add_argument("--export-sql", default="supabase/global_directory_sync.sql", help="Output SQL path")
     parser.add_argument("--write-supabase", action="store_true", help="Also upsert directly into Supabase")
@@ -598,25 +642,21 @@ def main() -> None:
         by_id[c.id] = c
     stats.append(("CURATED_MNC", "OK", len(curated), sum(1 for c in curated if c.website_url)))
 
-    # 2. Wikidata India Companies (with verified websites & HQ coordinates)
-    in_status, in_companies = fetch_wikidata_india_companies(limit=args.wikidata_limit)
-    in_added = 0
-    for c in in_companies:
-        if c.id not in by_id:
-            by_id[c.id] = c
-            in_added += 1
-    stats.append(("WIKIDATA_INDIA", in_status, in_added, sum(1 for c in in_companies if c.website_url)))
+    # 2. Multi-Country Wikidata Global Company Ingestion (12 major economies)
+    codes = [c.strip().upper() for c in args.countries.split(",") if c.strip().upper() in GLOBAL_COUNTRY_QIDS]
+    for idx, code in enumerate(codes):
+        if idx > 0:
+            time.sleep(0.8)
+        qid, _ = GLOBAL_COUNTRY_QIDS[code]
+        st, items = fetch_wikidata_country_companies(code, qid, limit=args.wikidata_limit)
+        added = 0
+        for c in items:
+            if c.id not in by_id:
+                by_id[c.id] = c
+                added += 1
+        stats.append((f"WIKIDATA:{code}", st, added, sum(1 for c in items if c.website_url)))
 
-    # 3. Wikidata Global Public Companies (with verified websites & HQ coordinates)
-    wd_status, wd_companies = fetch_wikidata_global_enterprises(limit=args.wikidata_limit)
-    wd_added = 0
-    for c in wd_companies:
-        if c.id not in by_id:
-            by_id[c.id] = c
-            wd_added += 1
-    stats.append(("WIKIDATA_GLOBAL", wd_status, wd_added, sum(1 for c in wd_companies if c.website_url)))
-
-    # 4. OpenStreetMap City Hubs (optional)
+    # 3. OpenStreetMap City Hubs (optional)
     if not args.skip_osm:
         hub_keys = [h.strip().lower() for h in args.hubs.split(",") if h.strip().lower() in CITY_HUB_BBOXES]
         for idx, hub_key in enumerate(hub_keys):

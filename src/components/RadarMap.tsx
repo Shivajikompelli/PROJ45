@@ -52,6 +52,7 @@ function extractBounds(map: maplibregl.Map): MapBounds {
     minLat: b.getSouth(),
     maxLng: b.getEast(),
     maxLat: b.getNorth(),
+    zoom: map.getZoom(),
   };
 }
 

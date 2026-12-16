@@ -123,6 +123,7 @@ export interface MapBounds {
   minLat: number;
   maxLng: number;
   maxLat: number;
+  zoom?: number;
 }
 
 export interface CompanyPin {
