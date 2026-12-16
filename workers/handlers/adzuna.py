@@ -25,6 +25,10 @@ DEFAULT_QUERIES = [
     "internship",
     "data analyst",
     "mechanical electrical pharma",
+    "TCS Tata Consultancy",
+    "Wipro Infosys Cognizant",
+    "Accenture Deloitte Capgemini",
+    "HCL Tech Mahindra",
 ]
 
 

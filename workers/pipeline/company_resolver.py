@@ -51,12 +51,55 @@ LEGAL_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Canonical Hyderabad MNC alias & exact campus registry:
+# Merges aggregator entity variants (e.g. "ADCI HYD 13 SEZ" + "Amazon Web Services" -> "Amazon")
+# and pins major employers to their real Hyderabad campuses.
+CANONICAL_HYDERABAD_COMPANIES: list[dict[str, object]] = [
+    {"canonical": "Amazon", "short_code": "AZ", "sector": "IT", "hub": "Gachibowli", "address": "Amazon HYD13 Campus, Financial District, Nanakramguda, Hyderabad", "lat": 17.4162, "lng": 78.3404, "aliases": ["amazon", "adci hyd", "amazon web services", "amazon dev center", "amazon development"]},
+    {"canonical": "Microsoft", "short_code": "MS", "sector": "IT", "hub": "Gachibowli", "address": "Microsoft India (IDC), ISB Road, Gachibowli, Hyderabad", "lat": 17.4310, "lng": 78.3428, "aliases": ["microsoft"]},
+    {"canonical": "Google", "short_code": "GG", "sector": "IT", "hub": "Gachibowli", "address": "Google Campus, Kondapur–Gachibowli Corridor, Hyderabad", "lat": 17.4408, "lng": 78.3568, "aliases": ["google"]},
+    {"canonical": "Wipro", "short_code": "WI", "sector": "IT", "hub": "Gachibowli", "address": "Wipro Campus, Wipro Circle, Gachibowli, Hyderabad", "lat": 17.4239, "lng": 78.3435, "aliases": ["wipro"]},
+    {"canonical": "Infosys", "short_code": "IN", "sector": "IT", "hub": "Gachibowli", "address": "Infosys SEZ Campus, Gachibowli / Pocharam, Hyderabad", "lat": 17.4355, "lng": 78.3489, "aliases": ["infosys"]},
+    {"canonical": "Tata Consultancy Services (TCS)", "short_code": "TC", "sector": "IT", "hub": "HITEC City", "address": "TCS Deccan Park & Synergy Park, HITEC City / Gachibowli, Hyderabad", "lat": 17.4438, "lng": 78.3772, "aliases": ["tata consultancy", "tcs"]},
+    {"canonical": "Deloitte", "short_code": "DL", "sector": "IT", "hub": "HITEC City", "address": "Deloitte Towers, Meenakshi Tech Park, HITEC City, Hyderabad", "lat": 17.4484, "lng": 78.3761, "aliases": ["deloitte"]},
+    {"canonical": "Accenture", "short_code": "AC", "sector": "IT", "hub": "HITEC City", "address": "Accenture Campus, Mindspace / Madhapur, HITEC City, Hyderabad", "lat": 17.4418, "lng": 78.3802, "aliases": ["accenture"]},
+    {"canonical": "Cognizant", "short_code": "CT", "sector": "IT", "hub": "Gachibowli", "address": "Cognizant Campus, DLF Cyber City, Gachibowli, Hyderabad", "lat": 17.4465, "lng": 78.3565, "aliases": ["cognizant"]},
+    {"canonical": "Capgemini", "short_code": "CG", "sector": "IT", "hub": "Financial District", "address": "Capgemini Campus, Financial District, Nanakramguda, Hyderabad", "lat": 17.4188, "lng": 78.3460, "aliases": ["capgemini"]},
+    {"canonical": "Tech Mahindra", "short_code": "TM", "sector": "IT", "hub": "HITEC City", "address": "Tech Mahindra Infocity, Madhapur, HITEC City, Hyderabad", "lat": 17.4496, "lng": 78.3872, "aliases": ["tech mahindra"]},
+    {"canonical": "HCLTech", "short_code": "HC", "sector": "IT", "hub": "HITEC City", "address": "HCLTech Campus, Phoenix / Madhapur, HITEC City, Hyderabad", "lat": 17.4462, "lng": 78.3854, "aliases": ["hcltech", "hcl technologies", "hcl"]},
+    {"canonical": "Oracle India", "short_code": "OR", "sector": "IT", "hub": "HITEC City", "address": "Oracle Campus, Cyber Gateway, Madhapur, HITEC City, Hyderabad", "lat": 17.4435, "lng": 78.3826, "aliases": ["oracle"]},
+    {"canonical": "Qualcomm", "short_code": "QC", "sector": "IT", "hub": "Gachibowli", "address": "Qualcomm Campus, Mindspace–Gachibowli, Hyderabad", "lat": 17.4328, "lng": 78.3665, "aliases": ["qualcomm"]},
+    {"canonical": "ServiceNow", "short_code": "SN", "sector": "IT", "hub": "HITEC City", "address": "ServiceNow, Knowledge City, HITEC City, Hyderabad", "lat": 17.4368, "lng": 78.3792, "aliases": ["servicenow"]},
+    {"canonical": "Salesforce", "short_code": "SF", "sector": "IT", "hub": "HITEC City", "address": "Salesforce, Divyasree Orion, Raidurgam, HITEC City, Hyderabad", "lat": 17.4415, "lng": 78.3775, "aliases": ["salesforce"]},
+    {"canonical": "JPMorgan Chase", "short_code": "JP", "sector": "IT", "hub": "HITEC City", "address": "JPMorgan Chase Towers, Knowledge City, Madhapur, Hyderabad", "lat": 17.4358, "lng": 78.3772, "aliases": ["jpmorgan", "jp morgan", "j.p. morgan"]},
+    {"canonical": "Wells Fargo", "short_code": "WF", "sector": "IT", "hub": "Gachibowli", "address": "Wells Fargo Center, Divyasree NSL, Gachibowli, Hyderabad", "lat": 17.4285, "lng": 78.3472, "aliases": ["wells fargo"]},
+    {"canonical": "Novartis", "short_code": "NV", "sector": "Non-IT", "hub": "HITEC City", "address": "Novartis Healthcare, Knowledge City, HITEC City, Hyderabad", "lat": 17.4392, "lng": 78.3742, "aliases": ["novartis"]},
+    {"canonical": "Dr. Reddy's Laboratories", "short_code": "DR", "sector": "Non-IT", "hub": "Gachibowli", "address": "Dr. Reddy's IPDO R&D, Gachibowli–Bachupally, Hyderabad", "lat": 17.4245, "lng": 78.3515, "aliases": ["dr. reddy", "dr reddy"]},
+    {"canonical": "IBM", "short_code": "IB", "sector": "IT", "hub": "HITEC City", "address": "IBM India, Mindspace IT Park, HITEC City, Hyderabad", "lat": 17.4424, "lng": 78.3818, "aliases": ["ibm"]},
+    {"canonical": "HSBC", "short_code": "HS", "sector": "IT", "hub": "HITEC City", "address": "HSBC Technology India, Madhapur, HITEC City, Hyderabad", "lat": 17.4478, "lng": 78.3842, "aliases": ["hsbc"]},
+    {"canonical": "Genpact", "short_code": "GP", "sector": "IT", "hub": "Uppal", "address": "Genpact Campus, Uppal Industrial Area, Hyderabad", "lat": 17.4022, "lng": 78.5592, "aliases": ["genpact"]},
+    {"canonical": "Cyient", "short_code": "CY", "sector": "Non-IT", "hub": "HITEC City", "address": "Cyient HQ, Infocity, Madhapur, HITEC City, Hyderabad", "lat": 17.4530, "lng": 78.3845, "aliases": ["cyient"]},
+]
+
+
+def match_canonical_hyderabad_company(name: str, city: str) -> Optional[dict[str, object]]:
+    if city.lower() != "hyderabad":
+        return None
+    lowered = name.lower().strip()
+    for entry in CANONICAL_HYDERABAD_COMPANIES:
+        aliases = entry["aliases"]
+        if isinstance(aliases, list):
+            for alias in aliases:
+                if re.search(rf"\b{re.escape(alias)}\b", lowered):
+                    return entry
+    return None
+
 
 @dataclass
 class ResolvedJob:
     id: str
     company_id: str
-    intake_type: str  # 'fresher' | 'internship'
+    intake_type: str  # 'fresher' | 'internship' | 'walk_in' | 'experienced'
     category: str  # 'Fresher' | 'Internship' | 'Walk-In' | 'Experienced'
     title: str
     compensation: str
@@ -88,7 +131,10 @@ class ResolvedCompany:
     jobs: list[ResolvedJob] = field(default_factory=list)
 
 
-def normalize_company_key(name: str) -> str:
+def normalize_company_key(name: str, city: str = "") -> str:
+    canonical = match_canonical_hyderabad_company(name, city)
+    if canonical is not None:
+        return slugify(str(canonical["canonical"]))
     cleaned = LEGAL_SUFFIX_RE.sub(" ", name.lower())
     cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned).strip()
     return cleaned or slugify(name)
@@ -158,24 +204,54 @@ def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
     """Group, canonicalize, classify, and deduplicate raw jobs across all handlers."""
     grouped: dict[str, list[RawJobRecord]] = {}
     for rec in raw_jobs:
-        comp_key = f"{normalize_company_key(rec.company_name)}::{rec.city.lower()}"
+        comp_key = f"{normalize_company_key(rec.company_name, rec.city)}::{rec.city.lower()}"
         grouped.setdefault(comp_key, []).append(rec)
 
     resolved_companies: list[ResolvedCompany] = []
 
     for comp_key, records in grouped.items():
-        # Pick the richest display name & metadata
+        # Pick the richest display name & metadata (preferring canonical MNC campus entry)
         primary = records[0]
-        display_name = max((r.company_name for r in records), key=len)
         city = primary.city
-        company_id = slugify(f"{normalize_company_key(display_name)}-{city}")
+        canonical = match_canonical_hyderabad_company(primary.company_name, city)
+        display_name = (
+            str(canonical["canonical"])
+            if canonical is not None
+            else max((r.company_name for r in records), key=len)
+        )
+        company_id = slugify(f"{normalize_company_key(display_name, city)}-{city}")
 
-        explicit_lat = next((r.lat for r in records if r.lat is not None), None)
-        explicit_lng = next((r.lng for r in records if r.lng is not None), None)
-        hub_hint = next((r.hub_hint for r in records if r.hub_hint), None)
-        address_hint = next((r.address_hint for r in records if r.address_hint), None)
+        explicit_lat = (
+            float(canonical["lat"])
+            if canonical is not None
+            else next((r.lat for r in records if r.lat is not None), None)
+        )
+        explicit_lng = (
+            float(canonical["lng"])
+            if canonical is not None
+            else next((r.lng for r in records if r.lng is not None), None)
+        )
+        hub_hint = (
+            str(canonical["hub"])
+            if canonical is not None
+            else next((r.hub_hint for r in records if r.hub_hint), None)
+        )
+        address_hint = (
+            str(canonical["address"])
+            if canonical is not None
+            else next((r.address_hint for r in records if r.address_hint), None)
+        )
         industry = next((r.company_industry for r in records if r.company_industry), None) or "Technology & Services"
-        sector_hint = next((r.company_sector_hint for r in records if r.company_sector_hint), None)
+        sector_hint = (
+            str(canonical["sector"])
+            if canonical is not None
+            else next((r.company_sector_hint for r in records if r.company_sector_hint), None)
+        )
+        short_code = (
+            str(canonical["short_code"])
+            if canonical is not None
+            else make_short_code(display_name)
+        )
         careers_url = next((r.company_website for r in records if r.company_website), None) or primary.apply_url
 
         hub, lat, lng = infer_hub_and_coords(
@@ -255,7 +331,7 @@ def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
             ResolvedCompany(
                 id=company_id,
                 name=display_name,
-                short_code=make_short_code(display_name),
+                short_code=short_code,
                 sector=sector,
                 industry=industry,
                 city=city,
