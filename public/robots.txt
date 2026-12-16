@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hire-radar-ksrreddy363-gmailcoms-projects.vercel.app/sitemap.xml
+Sitemap: https://www.hireradar.site/sitemap.xml

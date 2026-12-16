@@ -89,10 +89,10 @@ export function TermsPage({ onNavigate }: LegalPageProps) {
               </button>
               . Questions or takedown requests may be sent to{' '}
               <a
-                href="mailto:support@hireradar.app"
+                href="mailto:support@hireradar.site"
                 className="font-semibold text-blue-700 hover:underline"
               >
-                support@hireradar.app
+                support@hireradar.site
               </a>
               .
             </p>

@@ -117,10 +117,10 @@ export function PrivacyPage({ onNavigate }: LegalPageProps) {
               permanently delete your account and all associated rows at any time. Update your
               consents directly in the Profile modal, or email{' '}
               <a
-                href="mailto:privacy@hireradar.app"
+                href="mailto:privacy@hireradar.site"
                 className="font-semibold text-blue-700 hover:underline"
               >
-                privacy@hireradar.app
+                privacy@hireradar.site
               </a>{' '}
               with your registered email for a full export or deletion within 48 hours.
             </p>

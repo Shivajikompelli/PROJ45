@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SITE_URL = (
-  process.env.VITE_SITE_URL || 'https://hire-radar-ksrreddy363-gmailcoms-projects.vercel.app'
+  process.env.VITE_SITE_URL || 'https://www.hireradar.site'
 ).replace(/\/+$/, '');
 
 const CITY_SLUGS = ['hyderabad', 'bengaluru', 'pune', 'chennai', 'delhi-ncr'];
