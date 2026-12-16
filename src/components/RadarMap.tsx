@@ -12,6 +12,7 @@ interface RadarMapProps {
   selectedCompanyId: string | null;
   activeViewport: CityViewport;
   viewportTrigger: number;
+  flyToTarget?: { center: [number, number]; zoom: number; trigger: number } | null;
   highlightLayoffs: boolean;
   onSelectPin: (pin: CompanyPin | null) => void;
   onBoundsChange: (bounds: MapBounds) => void;
@@ -63,12 +64,15 @@ function buildGeoJson(
     type: 'FeatureCollection' as const,
     features: pins.map((pin) => {
       const hasLayoff = pin.layoffCount > 0;
+      const totalOpenings = pin.fresherOpenings + pin.experiencedCount + pin.internshipCount;
       const color =
         hasLayoff && (highlightLayoffs || pin.hiringMomentum === 'Caution')
           ? '#e11d48'
-          : pin.sector === 'IT'
-            ? '#1d4ed8'
-            : '#047857';
+          : totalOpenings === 0
+            ? '#475569'
+            : pin.sector === 'IT'
+              ? '#1d4ed8'
+              : '#047857';
 
       return {
         type: 'Feature' as const,
@@ -83,7 +87,7 @@ function buildGeoJson(
           hub: pin.hub,
           sector: pin.sector,
           fresherOpenings: pin.fresherOpenings,
-          totalOpenings: pin.fresherOpenings + pin.experiencedCount + pin.internshipCount,
+          totalOpenings,
           hasLayoff: hasLayoff ? 1 : 0,
           hasHackathon: pin.hackathonCount > 0 ? 1 : 0,
           isSelected: pin.id === selectedId ? 1 : 0,
@@ -99,6 +103,7 @@ export function RadarMap({
   selectedCompanyId,
   activeViewport,
   viewportTrigger,
+  flyToTarget,
   highlightLayoffs,
   onSelectPin,
   onBoundsChange,
@@ -386,6 +391,17 @@ export function RadarMap({
     });
   }, [selectedCompanyId, pins]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flyToTarget) return;
+    map.flyTo({
+      center: flyToTarget.center,
+      zoom: flyToTarget.zoom,
+      padding: { top: 110, bottom: 40, left: 40, right: 420 },
+      duration: 950,
+    });
+  }, [flyToTarget]);
+
   const handleBasemapChange = (next: BasemapKey) => {
     setBasemap(next);
     const target = BASEMAPS.find((b) => b.key === next);
@@ -433,15 +449,15 @@ export function RadarMap({
         <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-blue-700 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">IT Sector</span>
+            <span className="font-medium text-slate-700">IT Hiring</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-700 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Non-IT / Core</span>
+            <span className="font-medium text-slate-700">Non-IT Hiring</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-800 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Cluster</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-600 ring-2 ring-white shadow-xs" />
+            <span className="font-medium text-slate-700">Directory</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white shadow-xs" />

@@ -143,7 +143,10 @@ def export_to_sql(
         "  add column if not exists ats_slug text,",
         "  add column if not exists fresher_count integer not null default 0,",
         "  add column if not exists intern_count integer not null default 0,",
-        "  add column if not exists total_open_roles integer not null default 0;",
+        "  add column if not exists total_open_roles integer not null default 0,",
+        "  add column if not exists website_url text not null default '',",
+        "  add column if not exists country_code text not null default 'IN',",
+        "  add column if not exists directory_source text not null default 'live_sync';",
         "",
         "alter table public.job_intakes",
         "  add column if not exists fingerprint text,",
@@ -166,10 +169,10 @@ def export_to_sql(
     if replace_existing:
         lines.extend(
             [
+                "-- Refresh live job openings while preserving permanent directory companies",
                 "delete from public.job_intakes;",
                 "delete from public.tech_events;",
-                "delete from public.layoff_events;",
-                "delete from public.companies;",
+                "update public.companies set fresher_count = 0, intern_count = 0, total_open_roles = 0;",
                 "",
             ]
         )
@@ -180,7 +183,7 @@ def export_to_sql(
         lines.append(
             f"insert into public.companies (id, name, short_code, sector, industry, city, hub, address, location, headcount_india, tier, hiring_momentum, stability_status, ats_provider, fresher_count, intern_count, total_open_roles, careers_url, tagline) "
             f"values ({_esc(c.id)}, {_esc(c.name)}, {_esc(c.short_code)}, {_esc(c.sector)}::public.company_sector, {_esc(c.industry)}, {_esc(c.city)}, {_esc(c.hub)}, {_esc(c.address)}, st_setsrid(st_makepoint({c.lng}, {c.lat}), 4326)::geography, 'Live Verified', 'Active Employer', 'Active Hiring'::public.hiring_momentum, 'Stable', {_esc(sources_str)}, {c.fresher_count}, {c.intern_count}, {len(c.jobs)}, {_esc(c.careers_url)}, {_esc(c.tagline)}) "
-            f"on conflict (id) do update set fresher_count = excluded.fresher_count, intern_count = excluded.intern_count, total_open_roles = excluded.total_open_roles, updated_at = now();"
+            f"on conflict (id) do update set fresher_count = excluded.fresher_count, intern_count = excluded.intern_count, total_open_roles = excluded.total_open_roles, hiring_momentum = 'Active Hiring'::public.hiring_momentum, careers_url = coalesce(nullif(public.companies.careers_url, ''), excluded.careers_url), updated_at = now();"
         )
 
         for j in c.jobs:

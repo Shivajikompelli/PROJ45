@@ -6,6 +6,7 @@ import { PipelineAuditModal } from './components/PipelineAuditModal';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
+import { companyRecordToPin, searchGlobalCompanies } from './lib/globalDirectory';
 import {
   createDebouncedBoundsFetcher,
   fetchActiveTechEvents,
@@ -40,6 +41,14 @@ export function App() {
   const [viewportTrigger, setViewportTrigger] = useState(0);
   const [hasBounds, setHasBounds] = useState(false);
   const [pins, setPins] = useState<CompanyPin[]>([]);
+  const [globalLookupMap, setGlobalLookupMap] = useState<Record<string, CompanyRecord>>({});
+  const [globalResults, setGlobalResults] = useState<CompanyRecord[]>([]);
+  const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
+  const [flyToTarget, setFlyToTarget] = useState<{
+    center: [number, number];
+    zoom: number;
+    trigger: number;
+  } | null>(null);
   const [techEvents, setTechEvents] = useState<HackathonEvent[]>([]);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<CompanyRecord | null>(null);
@@ -85,6 +94,40 @@ export function App() {
     return () => fetcher.cancel();
   }, []);
 
+  // Debounced live global company search (Wikidata + OSM Nominatim) for ANY company in the world
+  useEffect(() => {
+    const q = filters.searchQuery.trim();
+    if (q.length < 2) {
+      setGlobalResults([]);
+      setIsSearchingGlobal(false);
+      return;
+    }
+    let cancelled = false;
+    setIsSearchingGlobal(true);
+    const timer = window.setTimeout(() => {
+      searchGlobalCompanies(q).then((res) => {
+        if (!cancelled) {
+          setGlobalResults(res);
+          setIsSearchingGlobal(false);
+        }
+      });
+    }, 380);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [filters.searchQuery]);
+
+  // Merge DB/viewport pins with any live-discovered global company pins
+  const combinedPins = useMemo(() => {
+    const existingIds = new Set(pins.map((p) => p.id));
+    const extras = Object.values(globalLookupMap)
+      .filter((c) => !existingIds.has(c.id))
+      .map(companyRecordToPin);
+    return extras.length > 0 ? [...pins, ...extras] : pins;
+  }, [pins, globalLookupMap]);
+
   // Debounced (300ms) query on MapLibre `moveend` events
   const handleBoundsChange = useCallback((bounds: MapBounds) => {
     mapBoundsRef.current = bounds;
@@ -112,29 +155,54 @@ export function App() {
   }, [queryFilters]);
 
   // Fetch full company intakes, events, and layoff records when a pin is clicked
-  const handleSelectPin = useCallback(async (pin: CompanyPin | null) => {
-    if (!pin) {
-      detailRequestSeqRef.current += 1;
-      setSelectedPinId(null);
-      setSelectedCompany(null);
-      setIsLoadingCompany(false);
-      return;
-    }
-
-    const reqSeq = ++detailRequestSeqRef.current;
-    setSelectedPinId(pin.id);
-    setIsLoadingCompany(true);
-
-    try {
-      const result = await fetchCompanyDetails(pin.id, pin.coordinates);
-      if (detailRequestSeqRef.current === reqSeq) {
-        setSelectedCompany(result.company);
-      }
-    } finally {
-      if (detailRequestSeqRef.current === reqSeq) {
+  const handleSelectPin = useCallback(
+    async (pin: CompanyPin | null) => {
+      if (!pin) {
+        detailRequestSeqRef.current += 1;
+        setSelectedPinId(null);
+        setSelectedCompany(null);
         setIsLoadingCompany(false);
+        return;
       }
-    }
+
+      // If this pin came from Live Global Search, open it immediately
+      const globalRecord = globalLookupMap[pin.id];
+      if (globalRecord) {
+        setSelectedPinId(pin.id);
+        setSelectedCompany(globalRecord);
+        setIsLoadingCompany(false);
+        return;
+      }
+
+      const reqSeq = ++detailRequestSeqRef.current;
+      setSelectedPinId(pin.id);
+      setIsLoadingCompany(true);
+
+      try {
+        const result = await fetchCompanyDetails(pin.id, pin.coordinates);
+        if (detailRequestSeqRef.current === reqSeq) {
+          setSelectedCompany(result.company);
+        }
+      } finally {
+        if (detailRequestSeqRef.current === reqSeq) {
+          setIsLoadingCompany(false);
+        }
+      }
+    },
+    [globalLookupMap]
+  );
+
+  // Selecting a company from Global Directory dropdown flies the map there & opens its drawer
+  const handleSelectGlobalCompany = useCallback((company: CompanyRecord) => {
+    setGlobalLookupMap((prev) => ({ ...prev, [company.id]: company }));
+    setSelectedPinId(company.id);
+    setSelectedCompany(company);
+    setIsLoadingCompany(false);
+    setFlyToTarget((prev) => ({
+      center: company.coordinates,
+      zoom: 12.2,
+      trigger: (prev?.trigger ?? 0) + 1,
+    }));
   }, []);
 
   // Fetch active global & city tech_events once on mount
@@ -151,18 +219,18 @@ export function App() {
   // Live signal counts & total openings derived directly from current viewport pins & live events
   const signalCounts = useMemo(
     () => ({
-      fresher: pins.filter((p) => p.fresherRoleCount > 0).length,
-      internship: pins.filter((p) => p.internshipCount > 0).length,
-      hackathons: techEvents.length > 0 ? techEvents.length : pins.filter((p) => p.hackathonCount > 0).length,
+      fresher: combinedPins.filter((p) => p.fresherRoleCount > 0).length,
+      internship: combinedPins.filter((p) => p.internshipCount > 0).length,
+      hackathons: techEvents.length > 0 ? techEvents.length : combinedPins.filter((p) => p.hackathonCount > 0).length,
       globalOnline: techEvents.filter((e) => e.isOnline || e.format === 'Virtual').length,
-      layoffAlerts: pins.filter((p) => p.layoffCount > 0).length,
+      layoffAlerts: combinedPins.filter((p) => p.layoffCount > 0).length,
     }),
-    [pins, techEvents]
+    [combinedPins, techEvents]
   );
 
   const totalOpenings = useMemo(
-    () => pins.reduce((sum, p) => sum + p.fresherOpenings + p.experiencedCount + p.internshipCount, 0),
-    [pins]
+    () => combinedPins.reduce((sum, p) => sum + p.fresherOpenings + p.experiencedCount + p.internshipCount, 0),
+    [combinedPins]
   );
 
   const handleCitySelect = useCallback((city: CityKey) => {
@@ -214,10 +282,11 @@ export function App() {
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-slate-100">
       <RadarMap
-        pins={pins}
+        pins={combinedPins}
         selectedCompanyId={selectedPinId}
         activeViewport={activeViewport}
         viewportTrigger={viewportTrigger}
+        flyToTarget={flyToTarget}
         highlightLayoffs={filters.layoffAlerts}
         onSelectPin={handleSelectPin}
         onBoundsChange={handleBoundsChange}
@@ -225,19 +294,22 @@ export function App() {
 
       <TopFilterBar
         filters={filters}
-        visibleCount={pins.length}
+        visibleCount={combinedPins.length}
         totalOpenings={totalOpenings}
         isDrawerOpen={Boolean(selectedPinId) || showHackathonsPanel}
         signalCounts={signalCounts}
+        globalResults={globalResults}
+        isSearchingGlobal={isSearchingGlobal}
         onCitySelect={handleCitySelect}
         onSectorChange={handleSectorChange}
         onToggleSignal={handleToggleSignal}
         onSearchChange={handleSearchChange}
+        onSelectGlobalCompany={handleSelectGlobalCompany}
         onResetFilters={handleResetFilters}
         onOpenAuditModal={() => setIsAuditOpen(true)}
       />
 
-      {hasBounds && pins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
+      {hasBounds && combinedPins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
         <div className="bento-surface fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 flex items-center gap-3 rounded-2xl px-4 py-3 text-xs font-medium text-slate-700">
           <span>No companies match the active filters in this map view.</span>
           <button

@@ -50,7 +50,10 @@ create table if not exists public.companies (
   fresher_count integer not null default 0 check (fresher_count >= 0),
   intern_count integer not null default 0 check (intern_count >= 0),
   total_open_roles integer not null default 0 check (total_open_roles >= 0),
+  website_url text not null default '',
   careers_url text not null default '',
+  country_code text not null default 'IN',
+  directory_source text not null default 'live_sync', -- live_sync | osm | wikidata | curated
   tagline text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -95,7 +98,10 @@ create table if not exists public.job_intakes (
 
 -- Idempotent column upgrades for existing deployments
 alter table public.companies
-  add column if not exists total_open_roles integer not null default 0;
+  add column if not exists total_open_roles integer not null default 0,
+  add column if not exists website_url text not null default '',
+  add column if not exists country_code text not null default 'IN',
+  add column if not exists directory_source text not null default 'live_sync';
 
 alter table public.job_intakes
   add column if not exists fingerprint text,

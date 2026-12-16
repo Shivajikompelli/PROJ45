@@ -641,16 +641,28 @@ export function CompanyDrawer({
             </div>
           </div>
 
-          {/* Footer CTA */}
-          <div className="border-t border-slate-200/80 bg-white/80 px-5 py-3.5">
+          {/* Footer CTA: Official Website + Direct Careers / Apply */}
+          <div className="border-t border-slate-200/80 bg-white/80 px-5 py-3.5 flex items-center gap-2">
+            {company.websiteUrl && (
+              <a
+                id="drawer-website-link"
+                href={company.websiteUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 shrink-0"
+              >
+                <span>Website</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <a
               id="drawer-careers-link"
               href={company.careersUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
             >
-              <span>Explore {company.name} Careers</span>
+              <span>{company.name} Careers &amp; Apply</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </div>

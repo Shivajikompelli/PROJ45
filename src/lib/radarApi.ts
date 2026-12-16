@@ -5,7 +5,6 @@ import type {
   FilterState,
   FresherRole,
   HackathonEvent,
-  HubName,
   InternshipRole,
   LayoffAlert,
   MapBounds,
@@ -54,13 +53,16 @@ interface DbCompanyRow {
   short_code: string;
   sector: 'IT' | 'Non-IT';
   industry: string;
-  city: 'Hyderabad' | 'Bengaluru' | 'Pune';
-  hub: HubName;
+  city: string;
+  hub: string;
   address: string;
   headcount_india: string;
   tier: CompanyRecord['tier'];
   hiring_momentum: CompanyRecord['hiringMomentum'];
+  website_url?: string | null;
   careers_url: string;
+  country_code?: string | null;
+  directory_source?: string | null;
   tagline: string;
 }
 
@@ -282,9 +284,7 @@ export async function fetchCompanyDetails(
     const [companyRes, intakesRes, eventsRes, layoffsRes] = await Promise.all([
       supabase
         .from('companies')
-        .select(
-          'id, name, short_code, sector, industry, city, hub, address, headcount_india, tier, hiring_momentum, careers_url, tagline'
-        )
+        .select('*')
         .eq('id', companyId)
         .maybeSingle(),
       supabase
@@ -387,7 +387,10 @@ export async function fetchCompanyDetails(
       headcountIndia: c.headcount_india,
       tier: c.tier,
       hiringMomentum: c.hiring_momentum,
+      websiteUrl: c.website_url || undefined,
       careersUrl: c.careers_url,
+      countryCode: c.country_code || undefined,
+      directorySource: c.directory_source || undefined,
       tagline: c.tagline,
       fresherRoles,
       experiencedRoles,

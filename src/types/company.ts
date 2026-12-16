@@ -79,14 +79,18 @@ export interface CompanyRecord {
   shortCode: string;
   sector: Sector;
   industry: string;
-  city: 'Hyderabad' | 'Bengaluru' | 'Pune';
-  hub: HubName;
+  city: string;
+  hub: string;
   address: string;
   coordinates: [number, number]; // [lng, lat]
   headcountIndia: string;
-  tier: 'Tier-1 MNC' | 'Product Giant' | 'High-Growth Tech' | 'PSU / Core' | 'Industrial Leader' | 'Global GCC';
+  tier: 'Tier-1 MNC' | 'Product Giant' | 'High-Growth Tech' | 'PSU / Core' | 'Industrial Leader' | 'Global GCC' | string;
   hiringMomentum: 'Active Hiring' | 'Selective' | 'Caution';
+  websiteUrl?: string;
   careersUrl: string;
+  countryCode?: string;
+  directorySource?: string;
+  isGlobalLookup?: boolean;
   tagline: string;
   fresherRoles: FresherRole[];
   experiencedRoles?: FresherRole[];
