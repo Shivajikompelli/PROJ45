@@ -35,6 +35,14 @@ export function persistSavedCompanies(map: Record<string, SavedCompanyEntry>): v
   }
 }
 
+export function clearSavedCompaniesLocal(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function toSavedEntry(company: CompanyRecord): SavedCompanyEntry {
   return {
     id: company.id,

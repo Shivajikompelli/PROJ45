@@ -1,72 +1,100 @@
 import type { User } from '@supabase/supabase-js';
 import type { CompanyRecord } from '../types/company';
+import type { SavedCompanyEntry } from './savedCompanies';
 import { isSupabaseConfigured, supabase } from './supabase';
 
-export type CareerStage =
-  | 'Student'
-  | 'Fresher'
-  | 'Working (1-3 yrs)'
-  | 'Experienced (3+ yrs)';
+export type CareerStatus = 'student' | 'fresher' | 'experienced';
+export type AppliedJobStatus = 'saved' | 'applied' | 'interviewing' | 'rejected';
 
 export interface UserProfile {
   id: string;
-  email: string;
   fullName: string;
-  careerStage: CareerStage;
-  graduationYear: string;
+  email: string;
+  avatarUrl: string;
+  careerStatus: CareerStatus | null;
+  graduationYear: number | null;
   collegeOrCompany: string;
+  degree: string;
   preferredCities: string[];
-  preferredWorkMode: 'Any' | 'Remote' | 'Hybrid' | 'Onsite';
-  primarySkills: string[];
-  resumeOrLinkedinUrl: string;
-  openToRecruiters: boolean;
+  workMode: 'Onsite' | 'Hybrid' | 'Remote' | 'Any';
+  skills: string[];
+  targetRoles: string[];
+  githubUrl: string;
+  linkedinUrl: string;
+  resumeUrl: string;
+  // Unbundled DPDP Act 2023 / GDPR opt-in consents (default FALSE)
+  consentRecruiterPool: boolean;
   consentJobAlerts: boolean;
   consentPartnerOffers: boolean;
-  onboardingCompleted: boolean;
+  consentUpdatedAt: string | null;
+}
+
+export interface AppliedJobRecord {
+  jobId: string;
+  companyId: string;
+  jobTitle: string;
+  status: AppliedJobStatus;
+  applyUrl: string;
 }
 
 export interface SponsoredSlot {
   id: string;
-  placement: string;
+  isFallback?: boolean;
+  slotLocation: 'company_drawer' | 'hackathons_panel';
   sponsorName: string;
   headline: string;
   description: string;
-  ctaLabel: string;
+  ctaText: string;
   targetUrl: string;
-  badgeText: string;
-  targetStages: string[];
+  targetRoles: string[];
+  targetCities: string[];
 }
 
 export const FALLBACK_SPONSORED_SLOTS: SponsoredSlot[] = [
   {
-    id: 'slot-drawer-prep',
-    placement: 'company_drawer',
-    sponsorName: 'HireRadar Partner',
-    headline: 'Ace DSA & System Design Interviews',
+    id: 'fallback-drawer-dsa',
+    isFallback: true,
+    slotLocation: 'company_drawer',
+    sponsorName: 'Interview Prep Partner',
+    headline: 'Master DSA & System Design for 2026 Interviews',
     description:
-      'Curated company-wise coding sheets, mock interviews & resume reviews tailored for 2025–2027 grads.',
-    ctaLabel: 'Explore Free Sheet',
+      'Company-tagged coding patterns, system design roadmaps, and mock interviews for Tier-1 MNC & GCC roles.',
+    ctaText: 'Start Free Roadmap',
     targetUrl: 'https://neetcode.io/roadmap',
-    badgeText: 'Sponsored',
-    targetStages: ['All', 'Student', 'Fresher'],
+    targetRoles: ['Full Stack', 'Java Backend', 'AI/ML', 'Data Analytics'],
+    targetCities: ['Hyderabad', 'Bengaluru', 'Pune', 'Chennai', 'NCR'],
   },
   {
-    id: 'slot-drawer-cloud',
-    placement: 'company_drawer',
-    sponsorName: 'HireRadar Partner',
-    headline: 'Get Cloud & AI Certified Faster',
+    id: 'fallback-drawer-cloud',
+    isFallback: true,
+    slotLocation: 'company_drawer',
+    sponsorName: 'Cloud Career Partner',
+    headline: 'Get AWS / GCP Certified & Boost Shortlists',
     description:
-      'Stand out on GCC & Tier-1 MNC shortlists with hands-on AWS, GCP, and GenAI project tracks.',
-    ctaLabel: 'View Tracks',
+      'Hands-on cloud architecture and GenAI skill badges recognized by Hyderabad & Bengaluru GCC recruiters.',
+    ctaText: 'Explore Certifications',
     targetUrl: 'https://cloud.google.com/learn/certification',
-    badgeText: 'Partner Offer',
-    targetStages: ['All', 'Working (1-3 yrs)', 'Experienced (3+ yrs)'],
+    targetRoles: ['Cloud / DevOps', 'AI/ML', 'Java Backend', 'Core Engineering'],
+    targetCities: ['Hyderabad', 'Bengaluru', 'Pune', 'Mumbai'],
+  },
+  {
+    id: 'fallback-hackathons-kit',
+    isFallback: true,
+    slotLocation: 'hackathons_panel',
+    sponsorName: 'Hackathon Prep Partner',
+    headline: 'Build Winning AI & Full-Stack Hackathon Prototypes',
+    description:
+      'Starter templates, API credits, and pitch checklists used by winning teams on Devpost & Unstop.',
+    ctaText: 'Get Starter Kit',
+    targetUrl: 'https://github.com/trending',
+    targetRoles: ['Full Stack', 'AI/ML'],
+    targetCities: ['Hyderabad', 'Bengaluru', 'Global'],
   },
 ];
 
 export async function signInWithGoogle(): Promise<{ error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { error: 'Supabase Auth is not configured.' };
+    return { error: 'Supabase Auth is not configured in this environment.' };
   }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
@@ -80,7 +108,7 @@ export async function signInWithEmailPassword(
   password: string
 ): Promise<{ user?: User | null; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { error: 'Supabase Auth is not configured.' };
+    return { error: 'Supabase Auth is not configured in this environment.' };
   }
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: error.message };
@@ -93,7 +121,7 @@ export async function signUpWithEmailPassword(
   fullName: string
 ): Promise<{ user?: User | null; needsConfirmation?: boolean; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { error: 'Supabase Auth is not configured.' };
+    return { error: 'Supabase Auth is not configured in this environment.' };
   }
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -126,19 +154,24 @@ export async function fetchUserProfile(userId: string): Promise<UserProfile | nu
     if (error || !data) return null;
     return {
       id: data.id,
-      email: data.email ?? '',
       fullName: data.full_name ?? '',
-      careerStage: (data.career_stage as CareerStage) ?? 'Student',
-      graduationYear: data.graduation_year ?? '2026',
+      email: data.email ?? '',
+      avatarUrl: data.avatar_url ?? '',
+      careerStatus: (data.career_status as CareerStatus | null) ?? null,
+      graduationYear: typeof data.graduation_year === 'number' ? data.graduation_year : null,
       collegeOrCompany: data.college_or_company ?? '',
+      degree: data.degree ?? '',
       preferredCities: Array.isArray(data.preferred_cities) ? data.preferred_cities : ['Hyderabad'],
-      preferredWorkMode: data.preferred_work_mode ?? 'Any',
-      primarySkills: Array.isArray(data.primary_skills) ? data.primary_skills : [],
-      resumeOrLinkedinUrl: data.resume_or_linkedin_url ?? '',
-      openToRecruiters: Boolean(data.open_to_recruiters),
-      consentJobAlerts: data.consent_job_alerts !== false,
+      workMode: (data.work_mode as UserProfile['workMode']) ?? 'Any',
+      skills: Array.isArray(data.skills) ? data.skills : [],
+      targetRoles: Array.isArray(data.target_roles) ? data.target_roles : [],
+      githubUrl: data.github_url ?? '',
+      linkedinUrl: data.linkedin_url ?? '',
+      resumeUrl: data.resume_url ?? '',
+      consentRecruiterPool: Boolean(data.consent_recruiter_pool),
+      consentJobAlerts: Boolean(data.consent_job_alerts),
       consentPartnerOffers: Boolean(data.consent_partner_offers),
-      onboardingCompleted: Boolean(data.onboarding_completed),
+      consentUpdatedAt: data.consent_updated_at ?? null,
     };
   } catch {
     return null;
@@ -146,28 +179,87 @@ export async function fetchUserProfile(userId: string): Promise<UserProfile | nu
 }
 
 export async function upsertUserProfile(profile: UserProfile): Promise<{ error?: string }> {
-  if (!isSupabaseConfigured || !supabase) return { error: 'Supabase not configured.' };
+  if (!isSupabaseConfigured || !supabase) return { error: 'Supabase is not configured.' };
+  const nowIso = new Date().toISOString();
   const { error } = await supabase.from('user_profiles').upsert(
     {
       id: profile.id,
-      email: profile.email,
       full_name: profile.fullName,
-      career_stage: profile.careerStage,
+      email: profile.email,
+      avatar_url: profile.avatarUrl,
+      career_status: profile.careerStatus,
       graduation_year: profile.graduationYear,
       college_or_company: profile.collegeOrCompany,
+      degree: profile.degree,
       preferred_cities: profile.preferredCities,
-      preferred_work_mode: profile.preferredWorkMode,
-      primary_skills: profile.primarySkills,
-      resume_or_linkedin_url: profile.resumeOrLinkedinUrl,
-      open_to_recruiters: profile.openToRecruiters,
+      work_mode: profile.workMode,
+      skills: profile.skills,
+      target_roles: profile.targetRoles,
+      github_url: profile.githubUrl,
+      linkedin_url: profile.linkedinUrl,
+      resume_url: profile.resumeUrl,
+      consent_recruiter_pool: profile.consentRecruiterPool,
       consent_job_alerts: profile.consentJobAlerts,
       consent_partner_offers: profile.consentPartnerOffers,
-      onboarding_completed: true,
-      updated_at: new Date().toISOString(),
+      consent_updated_at: nowIso,
+      updated_at: nowIso,
     },
     { onConflict: 'id' }
   );
   return error ? { error: error.message } : {};
+}
+
+export async function fetchCloudWatchlist(userId: string): Promise<Record<string, SavedCompanyEntry>> {
+  if (!isSupabaseConfigured || !supabase) return {};
+  try {
+    const { data, error } = await supabase
+      .from('user_saved_companies')
+      .select('company_id, company_name, city, careers_url, created_at')
+      .eq('user_id', userId);
+    if (error || !data) return {};
+    const out: Record<string, SavedCompanyEntry> = {};
+    for (const row of data) {
+      out[row.company_id] = {
+        id: row.company_id,
+        name: row.company_name || row.company_id,
+        shortCode: (row.company_name || 'CO').slice(0, 2).toUpperCase(),
+        sector: 'IT',
+        industry: 'Saved Watchlist',
+        city: row.city || 'Global',
+        hub: row.city || 'Global',
+        coordinates: [78.38, 17.44],
+        careersUrl: row.careers_url || '',
+        savedAt: row.created_at || new Date().toISOString(),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function migrateLocalWatchlistToCloud(
+  userId: string,
+  localMap: Record<string, SavedCompanyEntry>
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const entries = Object.values(localMap);
+  if (entries.length === 0) return true;
+  try {
+    const rows = entries.map((c) => ({
+      user_id: userId,
+      company_id: c.id,
+      company_name: c.name,
+      city: c.city,
+      careers_url: c.careersUrl,
+    }));
+    const { error } = await supabase
+      .from('user_saved_companies')
+      .upsert(rows, { onConflict: 'user_id,company_id' });
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 export async function syncSavedCompanyToCloud(
@@ -200,32 +292,130 @@ export async function syncSavedCompanyToCloud(
   }
 }
 
-export async function fetchSponsoredSlots(placement = 'company_drawer'): Promise<SponsoredSlot[]> {
-  if (!isSupabaseConfigured || !supabase) return FALLBACK_SPONSORED_SLOTS;
+export async function fetchAppliedJobs(userId: string): Promise<Record<string, AppliedJobRecord>> {
+  if (!isSupabaseConfigured || !supabase) return {};
   try {
     const { data, error } = await supabase
-      .from('sponsored_slots')
-      .select('*')
-      .eq('placement', placement)
-      .eq('is_active', true)
-      .order('priority', { ascending: true });
-    if (error || !data || data.length === 0) return FALLBACK_SPONSORED_SLOTS;
-    return data.map((row) => ({
-      id: row.id,
-      placement: row.placement,
-      sponsorName: row.sponsor_name,
-      headline: row.headline,
-      description: row.description,
-      ctaLabel: row.cta_label,
-      targetUrl: row.target_url,
-      badgeText: row.badge_text,
-      targetStages: Array.isArray(row.target_stages) ? row.target_stages : ['All'],
-    }));
+      .from('user_applied_jobs')
+      .select('job_id, company_id, job_title, status, apply_url')
+      .eq('user_id', userId);
+    if (error || !data) return {};
+    const out: Record<string, AppliedJobRecord> = {};
+    for (const row of data) {
+      out[row.job_id] = {
+        jobId: row.job_id,
+        companyId: row.company_id,
+        jobTitle: row.job_title,
+        status: row.status as AppliedJobStatus,
+        applyUrl: row.apply_url,
+      };
+    }
+    return out;
   } catch {
-    return FALLBACK_SPONSORED_SLOTS;
+    return {};
   }
 }
 
+export async function upsertAppliedJob(
+  userId: string,
+  job: AppliedJobRecord
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase.from('user_applied_jobs').upsert(
+      {
+        user_id: userId,
+        job_id: job.jobId,
+        company_id: job.companyId,
+        job_title: job.jobTitle,
+        status: job.status,
+        apply_url: job.applyUrl,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,job_id' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchSponsoredSlots(
+  slotLocation: 'company_drawer' | 'hackathons_panel'
+): Promise<SponsoredSlot[]> {
+  const fallbacks = FALLBACK_SPONSORED_SLOTS.filter((s) => s.slotLocation === slotLocation);
+  if (!isSupabaseConfigured || !supabase) return fallbacks;
+  try {
+    const { data, error } = await supabase
+      .from('sponsored_slots')
+      .select(
+        'id, slot_location, sponsor_name, headline, description, cta_text, target_url, target_roles, target_cities'
+      )
+      .eq('slot_location', slotLocation)
+      .eq('is_active', true);
+    if (error || !data || data.length === 0) return fallbacks;
+    return data.map((row) => ({
+      id: row.id,
+      slotLocation: row.slot_location as 'company_drawer' | 'hackathons_panel',
+      sponsorName: row.sponsor_name,
+      headline: row.headline,
+      description: row.description,
+      ctaText: row.cta_text,
+      targetUrl: row.target_url,
+      targetRoles: Array.isArray(row.target_roles) ? row.target_roles : [],
+      targetCities: Array.isArray(row.target_cities) ? row.target_cities : [],
+    }));
+  } catch {
+    return fallbacks;
+  }
+}
+
+/**
+ * Selects the best contextual sponsor slot matching the active company's industry/city
+ * or the logged-in user's target roles / preferred cities.
+ */
+export function selectContextualSponsorSlot(
+  slots: SponsoredSlot[],
+  context: {
+    industry?: string;
+    city?: string;
+    targetRoles?: string[];
+    preferredCities?: string[];
+  }
+): SponsoredSlot | null {
+  if (slots.length === 0) return null;
+  const targetRoles = (context.targetRoles ?? []).map((r) => r.toLowerCase());
+  const targetCities = [
+    ...(context.preferredCities ?? []),
+    ...(context.city ? [context.city] : []),
+  ].map((c) => c.toLowerCase());
+  const industryLow = (context.industry ?? '').toLowerCase();
+
+  let best = slots[0];
+  let bestScore = -1;
+
+  for (const slot of slots) {
+    let score = 0;
+    for (const r of slot.targetRoles) {
+      const rl = r.toLowerCase();
+      if (targetRoles.includes(rl)) score += 3;
+      if (industryLow && (industryLow.includes(rl) || rl.includes(industryLow))) score += 2;
+    }
+    for (const c of slot.targetCities) {
+      if (targetCities.includes(c.toLowerCase())) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = slot;
+    }
+  }
+  return best;
+}
+
+/**
+ * Bot-protected analytics logger: ONLY writes to `user_activity_events` for
+ * authenticated users (matching strict RLS `to authenticated`).
+ */
 export function trackActivityEvent(payload: {
   userId?: string | null;
   eventType:
@@ -234,32 +424,36 @@ export function trackActivityEvent(payload: {
     | 'website_click'
     | 'save_company'
     | 'search'
-    | 'ad_impression'
     | 'ad_click';
   companyId?: string;
   targetLabel?: string;
   city?: string;
-  careerStage?: string;
+  careerStatus?: string | null;
   meta?: Record<string, unknown>;
 }): void {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase || !payload.userId) return;
   void supabase
     .from('user_activity_events')
     .insert({
-      user_id: payload.userId ?? null,
+      user_id: payload.userId,
       event_type: payload.eventType,
       company_id: payload.companyId ?? null,
       target_label: payload.targetLabel ?? null,
       city: payload.city ?? null,
-      career_stage: payload.careerStage ?? null,
+      career_status: payload.careerStatus ?? null,
       meta: payload.meta ?? {},
     })
     .then(() => undefined, () => undefined);
 }
 
-export function trackSponsorMetric(slotId: string, kind: 'impression' | 'click'): void {
-  if (!isSupabaseConfigured || !supabase) return;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function incrementSponsorMetric(
+  slotId: string,
+  metricType: 'impression' | 'click'
+): void {
+  if (!isSupabaseConfigured || !supabase || !UUID_RE.test(slotId)) return;
   void supabase
-    .rpc('track_sponsor_event', { p_slot_id: slotId, p_kind: kind })
+    .rpc('increment_sponsor_metric', { slot_id: slotId, metric_type: metricType })
     .then(() => undefined, () => undefined);
 }

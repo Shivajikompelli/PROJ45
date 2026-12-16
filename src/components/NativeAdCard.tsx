@@ -1,23 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { ExternalLink, Sparkles } from 'lucide-react';
 import {
+  incrementSponsorMetric,
   trackActivityEvent,
-  trackSponsorMetric,
   type SponsoredSlot,
 } from '../lib/authService';
 
 interface NativeAdCardProps {
   slot: SponsoredSlot | null;
   userId?: string | null;
-  careerStage?: string;
+  careerStatus?: string | null;
   companyId?: string;
   city?: string;
 }
 
+/**
+ * Modular, non-intrusive contextual sponsor / affiliate card.
+ * Intentionally does NOT inject third-party AdSense <script> tags so SPA/map views
+ * remain policy-safe; AdSense can be toggled later on static SEO pages.
+ */
 export function NativeAdCard({
   slot,
   userId,
-  careerStage,
+  careerStatus,
   companyId,
   city,
 }: NativeAdCardProps) {
@@ -25,19 +30,15 @@ export function NativeAdCard({
 
   useEffect(() => {
     if (!slot) return;
-    const key = `${slot.id}:${companyId ?? 'global'}`;
+    const key = `${slot.id}:${companyId ?? 'panel'}`;
     if (trackedRef.current === key) return;
     trackedRef.current = key;
-    trackSponsorMetric(slot.id, 'impression');
-    trackActivityEvent({
-      userId,
-      eventType: 'ad_impression',
-      companyId,
-      targetLabel: slot.id,
-      city,
-      careerStage,
-    });
-  }, [slot, userId, companyId, city, careerStage]);
+
+    // Safely increment DB impression counter for UUID sponsored_slots rows
+    if (!slot.isFallback) {
+      incrementSponsorMetric(slot.id, 'impression');
+    }
+  }, [slot, companyId]);
 
   if (!slot) return null;
 
@@ -46,7 +47,7 @@ export function NativeAdCard({
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 rounded-md bg-indigo-100/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700">
           <Sparkles className="h-2.5 w-2.5" />
-          {slot.badgeText}
+          Sponsored
         </span>
         <span className="text-[10px] font-medium text-slate-400">{slot.sponsorName}</span>
       </div>
@@ -62,19 +63,21 @@ export function NativeAdCard({
           target="_blank"
           rel="noreferrer sponsored"
           onClick={() => {
-            trackSponsorMetric(slot.id, 'click');
+            if (!slot.isFallback) {
+              incrementSponsorMetric(slot.id, 'click');
+            }
             trackActivityEvent({
               userId,
               eventType: 'ad_click',
               companyId,
-              targetLabel: slot.id,
+              targetLabel: slot.sponsorName,
               city,
-              careerStage,
+              careerStatus,
             });
           }}
           className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-800 transition-colors"
         >
-          <span>{slot.ctaLabel}</span>
+          <span>{slot.ctaText}</span>
           <ExternalLink className="h-3 w-3" />
         </a>
       </div>

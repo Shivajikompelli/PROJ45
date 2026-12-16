@@ -8,12 +8,17 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import type { SponsoredSlot } from '../lib/authService';
 import type { HackathonEvent } from '../types/company';
+import { NativeAdCard } from './NativeAdCard';
 
 interface HackathonsPanelProps {
   events: HackathonEvent[];
   globalOnlineOnly: boolean;
   cityLabel: string;
+  sponsoredSlot?: SponsoredSlot | null;
+  userId?: string | null;
+  careerStatus?: string | null;
   onToggleGlobalOnline: () => void;
   onClose: () => void;
 }
@@ -40,6 +45,9 @@ export function HackathonsPanel({
   events,
   globalOnlineOnly,
   cityLabel,
+  sponsoredSlot = null,
+  userId = null,
+  careerStatus = null,
   onToggleGlobalOnline,
   onClose,
 }: HackathonsPanelProps) {
@@ -210,6 +218,12 @@ export function HackathonsPanel({
               );
             })
           )}
+          <NativeAdCard
+            slot={sponsoredSlot}
+            userId={userId}
+            careerStatus={careerStatus}
+            city={cityLabel}
+          />
         </div>
       </div>
     </aside>

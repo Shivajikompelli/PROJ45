@@ -11,11 +11,17 @@ import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
 import {
   FALLBACK_SPONSORED_SLOTS,
+  fetchAppliedJobs,
+  fetchCloudWatchlist,
   fetchSponsoredSlots,
   fetchUserProfile,
+  migrateLocalWatchlistToCloud,
+  selectContextualSponsorSlot,
   signOutUser,
   syncSavedCompanyToCloud,
   trackActivityEvent,
+  upsertAppliedJob,
+  type AppliedJobRecord,
   type SponsoredSlot,
   type UserProfile,
 } from './lib/authService';
@@ -29,6 +35,7 @@ import {
   type RadarQueryFilters,
 } from './lib/radarApi';
 import {
+  clearSavedCompaniesLocal,
   loadSavedCompanies,
   persistSavedCompanies,
   toSavedEntry,
@@ -61,19 +68,24 @@ const DEFAULT_FILTERS: FilterState = {
 function buildDefaultProfile(user: User): UserProfile {
   return {
     id: user.id,
-    email: user.email ?? '',
     fullName: (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || '',
-    careerStage: 'Student',
-    graduationYear: '2026',
+    email: user.email ?? '',
+    avatarUrl: (user.user_metadata?.avatar_url as string) || '',
+    careerStatus: null,
+    graduationYear: 2026,
     collegeOrCompany: '',
+    degree: '',
     preferredCities: ['Hyderabad'],
-    preferredWorkMode: 'Any',
-    primarySkills: [],
-    resumeOrLinkedinUrl: '',
-    openToRecruiters: false,
-    consentJobAlerts: true,
+    workMode: 'Any',
+    skills: [],
+    targetRoles: [],
+    githubUrl: '',
+    linkedinUrl: '',
+    resumeUrl: '',
+    consentRecruiterPool: false,
+    consentJobAlerts: false,
     consentPartnerOffers: false,
-    onboardingCompleted: false,
+    consentUpdatedAt: null,
   };
 }
 
@@ -85,11 +97,17 @@ export function App() {
   const [savedCompanies, setSavedCompanies] = useState<Record<string, SavedCompanyEntry>>(() =>
     loadSavedCompanies()
   );
+  const [appliedJobs, setAppliedJobs] = useState<Record<string, AppliedJobRecord>>({});
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [sponsoredSlots, setSponsoredSlots] = useState<SponsoredSlot[]>(FALLBACK_SPONSORED_SLOTS);
+  const [drawerSponsorSlots, setDrawerSponsorSlots] = useState<SponsoredSlot[]>(
+    FALLBACK_SPONSORED_SLOTS.filter((s) => s.slotLocation === 'company_drawer')
+  );
+  const [hackathonSponsorSlots, setHackathonSponsorSlots] = useState<SponsoredSlot[]>(
+    FALLBACK_SPONSORED_SLOTS.filter((s) => s.slotLocation === 'hackathons_panel')
+  );
   const [globalLookupMap, setGlobalLookupMap] = useState<Record<string, CompanyRecord>>({});
   const [globalResults, setGlobalResults] = useState<CompanyRecord[]>([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
@@ -217,7 +235,8 @@ export function App() {
     return list;
   }, [combinedPins, filters.hiringOnly, filters.savedOnly, savedCompanies]);
 
-  // Listen to Supabase Auth session & load career profile (triggers 15s onboarding once)
+  // Listen to Supabase Auth session, migrate localStorage watchlist to cloud,
+  // load applied jobs, and auto-open 2-step onboarding once when careerStatus is null
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     let active = true;
@@ -227,13 +246,33 @@ export function App() {
       setAuthUser(user);
       if (!user) {
         setUserProfile(null);
+        setAppliedJobs({});
         return;
       }
-      const existing = await fetchUserProfile(user.id);
+
+      // 1. Migrate any localStorage watchlist items into cloud & clear local fallback
+      const localWatchlist = loadSavedCompanies();
+      if (Object.keys(localWatchlist).length > 0) {
+        const migrated = await migrateLocalWatchlistToCloud(user.id, localWatchlist);
+        if (migrated) {
+          clearSavedCompaniesLocal();
+        }
+      }
+
+      // 2. Load profile, cloud watchlist, and applied jobs in parallel
+      const [existingProfile, cloudWatchlist, cloudApplied] = await Promise.all([
+        fetchUserProfile(user.id),
+        fetchCloudWatchlist(user.id),
+        fetchAppliedJobs(user.id),
+      ]);
+
       if (!active) return;
-      if (existing) {
-        setUserProfile(existing);
-        if (!existing.onboardingCompleted) {
+      setSavedCompanies((prev) => ({ ...prev, ...cloudWatchlist }));
+      setAppliedJobs(cloudApplied);
+
+      if (existingProfile) {
+        setUserProfile(existingProfile);
+        if (existingProfile.careerStatus === null) {
           setIsProfileOpen(true);
         }
       } else {
@@ -256,38 +295,59 @@ export function App() {
     };
   }, []);
 
-  // Fetch active native sponsor slots once on mount
+  // Fetch active native sponsor slots for both CompanyDrawer & HackathonsPanel
   useEffect(() => {
     let cancelled = false;
-    fetchSponsoredSlots('company_drawer').then((slots) => {
-      if (!cancelled && slots.length > 0) setSponsoredSlots(slots);
+    Promise.all([
+      fetchSponsoredSlots('company_drawer'),
+      fetchSponsoredSlots('hackathons_panel'),
+    ]).then(([drawerSlots, hackSlots]) => {
+      if (cancelled) return;
+      if (drawerSlots.length > 0) setDrawerSponsorSlots(drawerSlots);
+      if (hackSlots.length > 0) setHackathonSponsorSlots(hackSlots);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Pick the most relevant native sponsor card for the user's career stage
-  const activeSponsorSlot = useMemo(() => {
-    if (sponsoredSlots.length === 0) return null;
-    const stage = userProfile?.careerStage;
-    if (stage) {
-      const matched = sponsoredSlots.find(
-        (s) => s.targetStages.includes(stage) || s.targetStages.includes('All')
-      );
-      if (matched) return matched;
-    }
-    return sponsoredSlots[0];
-  }, [sponsoredSlots, userProfile?.careerStage]);
+  // Contextual sponsor matching: company industry/city + user targetRoles/preferredCities
+  const activeDrawerSponsorSlot = useMemo(
+    () =>
+      selectContextualSponsorSlot(drawerSponsorSlots, {
+        industry: selectedCompany?.industry,
+        city: selectedCompany?.city,
+        targetRoles: userProfile?.targetRoles,
+        preferredCities: userProfile?.preferredCities,
+      }),
+    [drawerSponsorSlots, selectedCompany?.industry, selectedCompany?.city, userProfile?.targetRoles, userProfile?.preferredCities]
+  );
+
+  const activeHackathonSponsorSlot = useMemo(
+    () =>
+      selectContextualSponsorSlot(hackathonSponsorSlots, {
+        city: activeViewport.label,
+        targetRoles: userProfile?.targetRoles,
+        preferredCities: userProfile?.preferredCities,
+      }),
+    [hackathonSponsorSlots, activeViewport.label, userProfile?.targetRoles, userProfile?.preferredCities]
+  );
 
   const handleSignOut = useCallback(async () => {
     await signOutUser();
     setAuthUser(null);
     setUserProfile(null);
+    setAppliedJobs({});
   }, []);
 
+  // Browse first, gate Save to Watchlist when Supabase Auth is active
   const handleToggleSaveCompany = useCallback(
     (company: CompanyRecord) => {
+      if (isSupabaseConfigured && !authUser) {
+        // Still allow local fallback if user dismisses login, or prompt Sign In
+        setIsAuthOpen(true);
+        return;
+      }
       setSavedCompanies((prev) => {
         const next = { ...prev };
         const isSaving = !next[company.id];
@@ -296,9 +356,10 @@ export function App() {
         } else {
           delete next[company.id];
         }
-        persistSavedCompanies(next);
         if (authUser) {
           void syncSavedCompanyToCloud(authUser.id, company, isSaving);
+        } else {
+          persistSavedCompanies(next);
         }
         trackActivityEvent({
           userId: authUser?.id,
@@ -306,12 +367,27 @@ export function App() {
           companyId: company.id,
           targetLabel: isSaving ? 'save' : 'unsave',
           city: company.city,
-          careerStage: userProfile?.careerStage,
+          careerStatus: userProfile?.careerStatus,
         });
         return next;
       });
     },
-    [authUser, userProfile?.careerStage]
+    [authUser, userProfile?.careerStatus]
+  );
+
+  // Browse first, gate Track Application on login
+  const handleTrackApplied = useCallback(
+    (job: AppliedJobRecord) => {
+      if (isSupabaseConfigured && !authUser) {
+        setIsAuthOpen(true);
+        return;
+      }
+      setAppliedJobs((prev) => ({ ...prev, [job.jobId]: job }));
+      if (authUser) {
+        void upsertAppliedJob(authUser.id, job);
+      }
+    },
+    [authUser]
   );
 
   // Debounced (300ms) query on MapLibre `moveend` events
@@ -357,7 +433,7 @@ export function App() {
         companyId: pin.id,
         targetLabel: pin.name,
         city: pin.city,
-        careerStage: userProfile?.careerStage,
+        careerStatus: userProfile?.careerStatus,
       });
 
       // If this pin came from Live Global Search, open it immediately
@@ -384,7 +460,7 @@ export function App() {
         }
       }
     },
-    [globalLookupMap, authUser?.id, userProfile?.careerStage]
+    [globalLookupMap, authUser?.id, userProfile?.careerStatus]
   );
 
   // Selecting a company from Global Directory dropdown flies the map there, opens its drawer,
@@ -555,10 +631,12 @@ export function App() {
         isLoading={isLoadingCompany}
         preferredTab={preferredTab}
         isSaved={Boolean(selectedCompany && savedCompanies[selectedCompany.id])}
-        sponsoredSlot={activeSponsorSlot}
+        appliedJobs={appliedJobs}
+        sponsoredSlot={activeDrawerSponsorSlot}
         userId={authUser?.id ?? null}
-        careerStage={userProfile?.careerStage}
+        careerStatus={userProfile?.careerStatus}
         onToggleSave={handleToggleSaveCompany}
+        onTrackApplied={handleTrackApplied}
         onClose={() => handleSelectPin(null)}
       />
 
@@ -567,6 +645,9 @@ export function App() {
           events={techEvents}
           globalOnlineOnly={filters.globalOnline}
           cityLabel={activeViewport.label}
+          sponsoredSlot={activeHackathonSponsorSlot}
+          userId={authUser?.id ?? null}
+          careerStatus={userProfile?.careerStatus}
           onToggleGlobalOnline={() => handleToggleSignal('globalOnline')}
           onClose={() =>
             setFilters((prev) => ({ ...prev, hackathons: false, globalOnline: false }))

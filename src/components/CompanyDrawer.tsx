@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   trackActivityEvent,
+  type AppliedJobRecord,
   type SponsoredSlot,
 } from '../lib/authService';
 import { cacheGlobalCompany } from '../lib/globalDirectory';
@@ -35,10 +36,12 @@ interface CompanyDrawerProps {
   isLoading?: boolean;
   preferredTab?: DrawerTab;
   isSaved?: boolean;
+  appliedJobs?: Record<string, AppliedJobRecord>;
   sponsoredSlot?: SponsoredSlot | null;
   userId?: string | null;
-  careerStage?: string;
+  careerStatus?: string | null;
   onToggleSave?: (company: CompanyRecord) => void;
+  onTrackApplied?: (job: AppliedJobRecord) => void;
   onClose: () => void;
 }
 
@@ -47,10 +50,12 @@ export function CompanyDrawer({
   isLoading = false,
   preferredTab,
   isSaved = false,
+  appliedJobs = {},
   sponsoredSlot = null,
   userId = null,
-  careerStage,
+  careerStatus = null,
   onToggleSave,
+  onTrackApplied,
   onClose,
 }: CompanyDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
@@ -637,15 +642,38 @@ export function CompanyDrawer({
 
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                         <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
-                        <a
-                          href={role.applyUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
-                        >
-                          Apply
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                        <div className="flex items-center gap-2.5">
+                          {onTrackApplied && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onTrackApplied({
+                                  jobId: role.id,
+                                  companyId: company.id,
+                                  jobTitle: role.title,
+                                  status: appliedJobs[role.id]?.status === 'applied' ? 'saved' : 'applied',
+                                  applyUrl: role.applyUrl,
+                                })
+                              }
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                                appliedJobs[role.id]?.status === 'applied'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              {appliedJobs[role.id]?.status === 'applied' ? 'Applied ✓' : 'Track'}
+                            </button>
+                          )}
+                          <a
+                            href={role.applyUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                          >
+                            Apply
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
                       </div>
                     </div>
                   ))
@@ -843,7 +871,7 @@ export function CompanyDrawer({
             <NativeAdCard
               slot={sponsoredSlot}
               userId={userId}
-              careerStage={careerStage}
+              careerStatus={careerStatus}
               companyId={company.id}
               city={company.city}
             />
@@ -872,7 +900,7 @@ export function CompanyDrawer({
                     companyId: company.id,
                     targetLabel: company.name,
                     city: company.city,
-                    careerStage,
+                    careerStatus,
                   })
                 }
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 shrink-0"
@@ -893,7 +921,7 @@ export function CompanyDrawer({
                   companyId: company.id,
                   targetLabel: company.name,
                   city: company.city,
-                  careerStage,
+                  careerStatus,
                 })
               }
               className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
