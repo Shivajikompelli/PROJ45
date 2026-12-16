@@ -40,6 +40,22 @@ interface ProfileDashboardModalProps {
 
 const JOB_STATUSES: AppliedJobStatus[] = ['saved', 'applied', 'interviewing', 'rejected'];
 
+const STATUS_BADGE_STYLES: Record<AppliedJobStatus, string> = {
+  saved: 'bg-slate-100 text-slate-700 border-slate-200',
+  applied: 'bg-blue-50 text-blue-700 border-blue-200',
+  interviewing: 'bg-amber-50 text-amber-800 border-amber-200',
+  rejected: 'bg-rose-50 text-rose-700 border-rose-200',
+};
+
+function formatCompanyLabel(companyId: string): string {
+  return companyId
+    .replace(/^global-/, '')
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
 export function ProfileDashboardModal({
   isOpen,
   profile,
@@ -53,6 +69,7 @@ export function ProfileDashboardModal({
   onSignOut,
 }: ProfileDashboardModalProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [statusFilter, setStatusFilter] = useState<'all' | AppliedJobStatus>('all');
   const [savingConsent, setSavingConsent] = useState(false);
   const [consentSavedToast, setConsentSavedToast] = useState(false);
 
@@ -60,6 +77,10 @@ export function ProfileDashboardModal({
 
   const savedList = Object.values(savedCompanies);
   const appliedList = Object.values(appliedJobs);
+  const filteredAppliedList =
+    statusFilter === 'all'
+      ? appliedList
+      : appliedList.filter((job) => job.status === statusFilter);
 
   const initials = (profile.fullName || profile.email || 'U')
     .split(/\s+/)
@@ -105,30 +126,34 @@ export function ProfileDashboardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bento-surface flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="bento-surface flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
+          <div className="h-1 w-10 rounded-full bg-slate-300" />
+        </div>
+
         {/* Top User Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-5">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center gap-3 min-w-0">
             {profile.avatarUrl ? (
               <img
                 src={profile.avatarUrl}
                 alt={profile.fullName}
-                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-white shadow-xs shrink-0"
+                className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl object-cover ring-2 ring-white shadow-xs shrink-0"
               />
             ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-extrabold text-white shadow-xs">
+              <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-extrabold text-white shadow-xs">
                 {initials}
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-base font-extrabold text-slate-900">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="truncate text-sm sm:text-base font-extrabold text-slate-900">
                   {profile.fullName || 'HireRadar Member'}
                 </h2>
                 {profile.careerStatus && (
@@ -150,10 +175,12 @@ export function ProfileDashboardModal({
             <button
               type="button"
               onClick={onEditProfile}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700 transition-colors cursor-pointer"
+              style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
             >
               <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit Profile</span>
+              <span className="hidden sm:inline">Edit Profile</span>
+              <span className="sm:hidden">Edit</span>
             </button>
             <button
               type="button"
@@ -167,12 +194,12 @@ export function ProfileDashboardModal({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1 border-b border-slate-100 px-6 py-2.5 bg-white">
+        <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-slate-100 px-4 py-2.5 sm:px-6 bg-white">
           {(
             [
               { key: 'overview', label: 'Overview', icon: UserCircle2 },
               { key: 'watchlist', label: `Watchlist (${savedList.length})`, icon: Bookmark },
-              { key: 'applications', label: `Applications (${appliedList.length})`, icon: Briefcase },
+              { key: 'applications', label: `Job Tracker (${appliedList.length})`, icon: Briefcase },
               { key: 'privacy', label: 'Privacy & Data', icon: ShieldCheck },
             ] as const
           ).map((tab) => {
@@ -183,7 +210,7 @@ export function ProfileDashboardModal({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                   active
                     ? 'bg-slate-900 text-white shadow-2xs'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -403,62 +430,107 @@ export function ProfileDashboardModal({
           )}
 
           {activeTab === 'applications' && (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {/* Clear 1-line explanation */}
+              <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600">
+                <strong className="text-slate-900">Personal Job Tracker:</strong> Roles are
+                auto-logged here whenever you click <strong>Apply</strong> or{' '}
+                <strong>Track</strong> on an official company career link. Update stages manually as
+                you progress.
+              </div>
+
               {appliedList.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-8 text-center">
                   <Briefcase className="mx-auto h-6 w-6 text-slate-300" />
                   <p className="mt-2 text-xs font-semibold text-slate-700">
-                    No tracked applications yet
+                    No tracked jobs yet
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Click <strong>Track</strong> on any role inside a company drawer to log your
-                    applications here.
+                    Open any company pin and click <strong>Apply</strong> to start tracking your
+                    external portal applications here.
                   </p>
                 </div>
               ) : (
-                appliedList.map((job) => (
-                  <div
-                    key={job.jobId}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5"
-                  >
-                    <div className="min-w-0">
-                      <h3 className="text-xs font-bold text-slate-900">{job.jobTitle}</h3>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
-                        <Building2 className="h-3 w-3 text-slate-400" />
-                        {job.companyId}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={job.status}
-                        onChange={(e) =>
-                          onUpdateJobStatus({
-                            ...job,
-                            status: e.target.value as AppliedJobStatus,
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 focus:border-slate-900 focus:outline-none"
-                      >
-                        {JOB_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st.charAt(0).toUpperCase() + st.slice(1)}
-                          </option>
-                        ))}
-                      </select>
-                      {job.applyUrl && (
-                        <a
-                          href={job.applyUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800"
+                <>
+                  {/* Stage Filter Pills */}
+                  <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {(['all', ...JOB_STATUSES] as const).map((stage) => {
+                      const count =
+                        stage === 'all'
+                          ? appliedList.length
+                          : appliedList.filter((j) => j.status === stage).length;
+                      const active = statusFilter === stage;
+                      return (
+                        <button
+                          key={stage}
+                          type="button"
+                          onClick={() => setStatusFilter(stage)}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                            active
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
                         >
-                          Open
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
+                          <span>{stage.charAt(0).toUpperCase() + stage.slice(1)}</span>
+                          <span className="font-mono-data text-[10px] opacity-75">{count}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                ))
+
+                  {filteredAppliedList.length === 0 ? (
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-6 text-center text-xs text-slate-500">
+                      No jobs in the <strong>{statusFilter}</strong> stage.
+                    </div>
+                  ) : (
+                    filteredAppliedList.map((job) => (
+                      <div
+                        key={job.jobId}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate text-xs font-bold text-slate-900">
+                            {job.jobTitle}
+                          </h3>
+                          <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                            <Building2 className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span className="truncate">{formatCompanyLabel(job.companyId)}</span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <select
+                            aria-label={`Stage for ${job.jobTitle}`}
+                            value={job.status}
+                            onChange={(e) =>
+                              onUpdateJobStatus({
+                                ...job,
+                                status: e.target.value as AppliedJobStatus,
+                              })
+                            }
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold focus:outline-none cursor-pointer ${STATUS_BADGE_STYLES[job.status]}`}
+                          >
+                            {JOB_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {st.charAt(0).toUpperCase() + st.slice(1)}
+                              </option>
+                            ))}
+                          </select>
+                          {job.applyUrl && (
+                            <a
+                              href={job.applyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 transition-colors"
+                            >
+                              Portal
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </>
               )}
             </div>
           )}
