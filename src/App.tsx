@@ -382,7 +382,7 @@ export function App() {
     filters.searchQuery.trim().length > 0;
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-slate-100">
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-slate-100">
       <RadarMap
         pins={visiblePins}
         selectedCompanyId={selectedPinId}

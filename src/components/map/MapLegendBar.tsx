@@ -27,7 +27,7 @@ interface MapLegendBarProps {
 
 export function MapLegendBar({ basemap, onBasemapChange }: MapLegendBarProps) {
   return (
-    <div className="pointer-events-none fixed bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
+    <div className="pointer-events-none fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 flex flex-wrap items-center gap-2">
       <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
         <div className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-blue-700 ring-2 ring-white shadow-xs" />

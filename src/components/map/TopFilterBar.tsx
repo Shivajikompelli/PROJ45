@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
   Briefcase,
   Building2,
+  ChevronDown,
   Database,
   Globe,
   GraduationCap,
@@ -11,6 +13,7 @@ import {
   MapPin,
   Radar,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
   UserCircle2,
@@ -19,15 +22,7 @@ import { CITY_VIEWPORTS } from '../../data/cities';
 import type { UserProfile } from '../../lib/authService';
 import type { CityKey, CompanyRecord, FilterState, Sector } from '../../types/company';
 import { GlobalSearchBox } from './GlobalSearchBox';
-
-type SignalToggleKey =
-  | 'hiringOnly'
-  | 'savedOnly'
-  | 'fresher'
-  | 'internship'
-  | 'hackathons'
-  | 'globalOnline'
-  | 'layoffAlerts';
+import { MobileFilterSheet, type SignalToggleKey } from './MobileFilterSheet';
 
 interface TopFilterBarProps {
   filters: FilterState;
@@ -82,25 +77,205 @@ export function TopFilterBar({
   onOpenProfileModal,
   onSignOut,
 }: TopFilterBarProps) {
-  const hasActiveFilters =
-    filters.sector !== 'All' ||
-    filters.hiringOnly ||
-    filters.savedOnly ||
-    filters.fresher ||
-    filters.internship ||
-    filters.hackathons ||
-    filters.globalOnline ||
-    filters.layoffAlerts ||
-    filters.searchQuery.trim().length > 0;
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+
+  const activeFilterCount =
+    (filters.sector !== 'All' ? 1 : 0) +
+    (filters.hiringOnly ? 1 : 0) +
+    (filters.savedOnly ? 1 : 0) +
+    (filters.fresher ? 1 : 0) +
+    (filters.internship ? 1 : 0) +
+    (filters.hackathons ? 1 : 0) +
+    (filters.globalOnline ? 1 : 0) +
+    (filters.layoffAlerts ? 1 : 0);
+
+  const hasActiveFilters = activeFilterCount > 0 || filters.searchQuery.trim().length > 0;
+  const activeCityLabel =
+    CITY_VIEWPORTS.find((c) => c.key === filters.city)?.label ?? filters.city;
+  const userInitial = (userProfile?.fullName?.trim()?.[0] || 'U').toUpperCase();
 
   return (
-    <header
-      className={`pointer-events-none fixed top-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2.5 transition-all duration-300 ${
-        isDrawerOpen ? 'lg:pr-[432px]' : ''
-      }`}
-    >
-      {/* Row 1: Structured 3-Zone Floating Navigation Dock */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <>
+      <header
+        className={`pointer-events-none fixed top-2.5 left-2.5 right-2.5 md:top-3.5 md:left-3.5 md:right-3.5 z-20 flex flex-col gap-2 md:gap-2.5 transition-all duration-300 ${
+          isDrawerOpen ? 'lg:pr-[432px]' : ''
+        }`}
+      >
+        {/* ==================== MOBILE DOCK (< md): Ultra-Compact 2-Row Google Maps UI ==================== */}
+        <div className="flex flex-col gap-2 md:hidden">
+          {/* Mobile Row 1: Unified Floating Search + Filters + Account Pill */}
+          <div className="bento-surface pointer-events-auto flex h-12 items-center gap-2 rounded-2xl px-2 shadow-md">
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs"
+              title="HireRadar Global Map"
+            >
+              <Radar className="h-4 w-4" />
+            </div>
+
+            <GlobalSearchBox
+              query={filters.searchQuery}
+              globalResults={globalResults}
+              isSearchingGlobal={isSearchingGlobal}
+              embedded
+              onChange={onSearchChange}
+              onSelectGlobalCompany={onSelectGlobalCompany}
+            />
+
+            <button
+              id="mobile-open-filters-btn"
+              type="button"
+              onClick={() => setIsMobileSheetOpen(true)}
+              aria-label="Open filters and city hubs"
+              className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                activeFilterCount > 0
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-700'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 font-mono-data text-[9px] font-bold text-white ring-2 ring-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            {isAuthenticated ? (
+              <button
+                id="mobile-open-profile-btn"
+                type="button"
+                onClick={onOpenProfileModal}
+                aria-label="Open profile dashboard"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-700 text-xs font-extrabold text-white shadow-xs active:scale-95"
+              >
+                {userInitial}
+              </button>
+            ) : (
+              <button
+                id="mobile-open-auth-btn"
+                type="button"
+                onClick={onOpenAuthModal}
+                style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+                className="flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[11px] font-bold shadow-xs active:scale-95"
+              >
+                <LogIn className="h-3 w-3 text-sky-400" />
+                <span>Sign In</span>
+              </button>
+            )}
+          </div>
+
+          {/* Mobile Row 2: Single Scrollable Quick-Filter Strip */}
+          <div className="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setIsMobileSheetOpen(true)}
+              className="bento-surface flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold text-slate-900 shadow-xs active:scale-95"
+            >
+              <MapPin className="h-3 w-3 text-blue-700" />
+              <span>{activeCityLabel}</span>
+              <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('hiringOnly')}
+              aria-pressed={filters.hiringOnly}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.hiringOnly
+                  ? 'bg-emerald-700 text-white'
+                  : 'bento-surface text-emerald-800'
+              }`}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Hiring</span>
+              <span className="font-mono-data text-[10px] opacity-80">
+                {signalCounts.hiringOnly}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('fresher')}
+              aria-pressed={filters.fresher}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.fresher ? 'bg-slate-900 text-white' : 'bento-surface text-slate-700'
+              }`}
+            >
+              <Briefcase className="h-3 w-3" />
+              <span>Fresher</span>
+              <span className="font-mono-data text-[10px] opacity-75">
+                {signalCounts.fresher}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('internship')}
+              aria-pressed={filters.internship}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.internship ? 'bg-sky-700 text-white' : 'bento-surface text-slate-700'
+              }`}
+            >
+              <GraduationCap className="h-3 w-3" />
+              <span>Interns</span>
+              <span className="font-mono-data text-[10px] opacity-75">
+                {signalCounts.internship}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('hackathons')}
+              aria-pressed={filters.hackathons}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.hackathons ? 'bg-amber-600 text-white' : 'bento-surface text-slate-700'
+              }`}
+            >
+              <Trophy className="h-3 w-3" />
+              <span>Hackathons</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('savedOnly')}
+              aria-pressed={filters.savedOnly}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.savedOnly ? 'bg-amber-600 text-white' : 'bento-surface text-slate-700'
+              }`}
+            >
+              <Bookmark className="h-3 w-3" />
+              <span>Saved</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSignal('layoffAlerts')}
+              aria-pressed={filters.layoffAlerts}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                filters.layoffAlerts ? 'bg-rose-600 text-white' : 'bento-surface text-rose-700'
+              }`}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              <span>Layoffs</span>
+            </button>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="bento-surface flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold text-slate-700 shadow-xs"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ==================== DESKTOP DOCK (>= md): Full 2-Row Bento Navigation ==================== */}
+        <div className="hidden md:flex md:flex-col md:gap-2.5">
+          {/* Row 1: Structured 3-Zone Floating Navigation Dock */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Left Zone: Brand + Live Telemetry + Worldwide Search */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="bento-surface pointer-events-auto flex h-11 items-center gap-3 rounded-2xl px-3.5">
@@ -439,6 +614,23 @@ export function TopFilterBar({
           </button>
         </div>
       </div>
-    </header>
+        </div>
+      </header>
+
+      <MobileFilterSheet
+        isOpen={isMobileSheetOpen}
+        filters={filters}
+        visibleCount={visibleCount}
+        totalOpenings={totalOpenings}
+        hasActiveFilters={hasActiveFilters}
+        signalCounts={signalCounts}
+        onCitySelect={onCitySelect}
+        onSectorChange={onSectorChange}
+        onToggleSignal={onToggleSignal}
+        onResetFilters={onResetFilters}
+        onOpenAuditModal={onOpenAuditModal}
+        onClose={() => setIsMobileSheetOpen(false)}
+      />
+    </>
   );
 }

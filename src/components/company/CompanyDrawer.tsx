@@ -154,15 +154,16 @@ export function CompanyDrawer({
       id="company-intelligence-drawer"
       aria-label="Company Intelligence Drawer"
       aria-hidden={!isOpen}
-      className={`fixed top-3.5 bottom-3.5 right-3.5 z-30 w-[calc(100%-1.75rem)] max-w-[416px] transition-all duration-300 ease-out ${
+      className={`fixed bottom-0 left-0 right-0 z-30 h-[84dvh] w-full transition-all duration-300 ease-out md:top-3.5 md:bottom-3.5 md:left-auto md:right-3.5 md:h-auto md:w-[416px] ${
         isOpen
-          ? 'translate-x-0 opacity-100 pointer-events-auto'
-          : 'translate-x-[108%] opacity-0 pointer-events-none'
+          ? 'translate-y-0 md:translate-x-0 opacity-100 pointer-events-auto'
+          : 'translate-y-full md:translate-y-0 md:translate-x-[108%] opacity-0 pointer-events-none'
       }`}
     >
       {isLoading && !company && (
-        <div className="bento-surface flex h-full flex-col justify-between rounded-2xl p-5 animate-pulse">
+        <div className="bento-surface flex h-full flex-col justify-between rounded-t-3xl md:rounded-2xl p-5 animate-pulse">
           <div className="space-y-4">
+            <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 md:hidden" />
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="h-11 w-11 rounded-xl bg-slate-200" />
@@ -194,9 +195,13 @@ export function CompanyDrawer({
       )}
 
       {company && (
-        <div className="bento-surface flex h-full flex-col overflow-hidden rounded-2xl">
+        <div className="bento-surface flex h-full flex-col overflow-hidden rounded-t-3xl md:rounded-2xl">
+          {/* Mobile drag handle */}
+          <div className="flex justify-center pt-2.5 pb-0.5 md:hidden">
+            <div className="h-1 w-10 rounded-full bg-slate-300" />
+          </div>
           {/* Header */}
-          <div className="border-b border-slate-200/80 px-5 pt-5 pb-4">
+          <div className="border-b border-slate-200/80 px-4 pt-3 pb-3.5 md:px-5 md:pt-5 md:pb-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div

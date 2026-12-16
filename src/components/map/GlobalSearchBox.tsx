@@ -6,6 +6,7 @@ interface GlobalSearchBoxProps {
   query: string;
   globalResults: CompanyRecord[];
   isSearchingGlobal: boolean;
+  embedded?: boolean;
   onChange: (value: string) => void;
   onSelectGlobalCompany: (company: CompanyRecord) => void;
 }
@@ -14,6 +15,7 @@ export function GlobalSearchBox({
   query,
   globalResults,
   isSearchingGlobal,
+  embedded = false,
   onChange,
   onSelectGlobalCompany,
 }: GlobalSearchBoxProps) {
@@ -38,13 +40,17 @@ export function GlobalSearchBox({
   return (
     <div
       ref={searchBoxRef}
-      className={`bento-surface pointer-events-auto relative flex h-11 items-center rounded-2xl px-3.5 transition-all w-full sm:w-64 lg:w-72 ${
-        isSearchFocused ? 'ring-2 ring-slate-900/15' : ''
-      }`}
+      className={
+        embedded
+          ? 'relative flex h-full min-w-0 flex-1 items-center'
+          : `bento-surface pointer-events-auto relative flex h-11 items-center rounded-2xl px-3.5 transition-all w-full sm:w-64 lg:w-72 ${
+              isSearchFocused ? 'ring-2 ring-slate-900/15' : ''
+            }`
+      }
     >
       <Search className="h-4 w-4 text-slate-400 shrink-0" />
       <input
-        id="company-search-input"
+        id={embedded ? 'company-search-input-mobile' : 'company-search-input'}
         type="text"
         value={query}
         onFocus={() => setIsSearchFocused(true)}
@@ -52,8 +58,8 @@ export function GlobalSearchBox({
           onChange(e.target.value);
           setIsSearchFocused(true);
         }}
-        placeholder="Search any company worldwide..."
-        className="w-full bg-transparent px-2.5 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
+        placeholder={embedded ? 'Search companies...' : 'Search any company worldwide...'}
+        className="w-full min-w-0 bg-transparent px-2 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
       />
       {isSearchingGlobal && (
         <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0 mr-1" />
@@ -70,7 +76,11 @@ export function GlobalSearchBox({
       )}
 
       {showGlobalDropdown && (
-        <div className="absolute left-0 top-full mt-2 w-80 max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl z-50">
+        <div
+          className={`absolute top-full mt-2.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl z-50 ${
+            embedded ? '-left-11 w-[calc(100vw-1.5rem)]' : 'left-0 w-80 max-w-[92vw]'
+          }`}
+        >
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2.5">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
               <Globe className="h-3.5 w-3.5 text-indigo-600" />
