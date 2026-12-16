@@ -47,11 +47,14 @@ const PIN_RING_LAYER_ID = 'hire-radar-pin-selected';
 
 function extractBounds(map: maplibregl.Map): MapBounds {
   const b = map.getBounds();
+  const west = b.getWest();
+  const east = b.getEast();
+  const spansFullWorld = east - west >= 359;
   return {
-    minLng: b.getWest(),
-    minLat: b.getSouth(),
-    maxLng: b.getEast(),
-    maxLat: b.getNorth(),
+    minLng: spansFullWorld ? -180 : Math.max(-180, west),
+    minLat: Math.max(-85, b.getSouth()),
+    maxLng: spansFullWorld ? 180 : Math.min(180, east),
+    maxLat: Math.min(85, b.getNorth()),
     zoom: map.getZoom(),
   };
 }

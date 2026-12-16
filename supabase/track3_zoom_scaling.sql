@@ -61,6 +61,7 @@ as $$
       c.industry,
       c.city,
       c.hub,
+      c.country_code,
       c.hiring_momentum,
       st_x(c.location::geometry) as lng,
       st_y(c.location::geometry) as lat,
@@ -136,35 +137,47 @@ as $$
             and te.name ilike '%' || btrim(search_query) || '%'
         )
       )
+  ),
+  filtered as (
+    select
+      cm.*,
+      row_number() over (
+        partition by coalesce(nullif(cm.country_code, ''), 'GL')
+        order by
+          (cm.fresher_role_count + cm.experienced_count + cm.internship_count) desc,
+          cm.layoff_count desc,
+          cm.hackathon_count desc,
+          cm.name asc
+      ) as country_rank
+    from company_metrics cm
+    where (not only_fresher or cm.fresher_role_count > 0)
+      and (not only_internship or cm.internship_count > 0)
+      and (not only_hackathons or cm.hackathon_count > 0)
+      and (not only_layoffs or cm.layoff_count > 0)
   )
   select
-    cm.id,
-    cm.name,
-    cm.short_code,
-    cm.sector,
-    cm.industry,
-    cm.city,
-    cm.hub,
-    cm.hiring_momentum,
-    cm.lng,
-    cm.lat,
-    cm.fresher_openings,
-    cm.fresher_role_count,
-    cm.experienced_count,
-    cm.internship_count,
-    cm.hackathon_count,
-    cm.layoff_count
-  from company_metrics cm
-  where (not only_fresher or cm.fresher_role_count > 0)
-    and (not only_internship or cm.internship_count > 0)
-    and (not only_hackathons or cm.hackathon_count > 0)
-    and (not only_layoffs or cm.layoff_count > 0)
+    f.id,
+    f.name,
+    f.short_code,
+    f.sector,
+    f.industry,
+    f.city,
+    f.hub,
+    f.hiring_momentum,
+    f.lng,
+    f.lat,
+    f.fresher_openings,
+    f.fresher_role_count,
+    f.experienced_count,
+    f.internship_count,
+    f.hackathon_count,
+    f.layoff_count
+  from filtered f
   order by
-    (cm.fresher_role_count + cm.experienced_count + cm.internship_count) desc,
-    cm.layoff_count desc,
-    cm.hackathon_count desc,
-    cm.name asc
-  limit greatest(50, least(coalesce(max_results, 600), 1500));
+    f.country_rank asc,
+    (f.fresher_role_count + f.experienced_count + f.internship_count) desc,
+    f.name asc
+  limit greatest(50, least(coalesce(max_results, 1000), 1500));
 $$;
 
 grant execute on function public.get_companies_in_bounds(

@@ -217,7 +217,7 @@ export async function fetchCompaniesInBounds(
 
   try {
     const zoom = bounds.zoom ?? 11;
-    const maxResults = zoom < 6 ? 350 : zoom < 10 ? 650 : 1200;
+    const maxResults = zoom < 6 ? 1000 : zoom < 10 ? 1200 : 1500;
 
     const baseParams = {
       min_lng: bounds.minLng,
