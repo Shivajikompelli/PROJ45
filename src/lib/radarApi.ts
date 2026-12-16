@@ -65,7 +65,7 @@ interface DbCompanyRow {
 
 interface DbJobIntakeRow {
   id: string;
-  intake_type: 'fresher' | 'internship';
+  intake_type: 'fresher' | 'internship' | 'walk_in' | 'experienced';
   title: string;
   compensation: string;
   batch_or_duration: string;
@@ -290,19 +290,25 @@ export async function fetchCompanyDetails(
     const events = (eventsRes.data ?? []) as DbTechEventRow[];
     const layoffs = (layoffsRes.data ?? []) as DbLayoffEventRow[];
 
+    const mapRole = (item: DbJobIntakeRow): FresherRole => ({
+      id: item.id,
+      title: item.title,
+      ctcLpa: item.compensation,
+      batch: item.batch_or_duration,
+      mode: item.work_mode,
+      skills: item.skills ?? [],
+      openings: item.openings,
+      postedAgo: item.posted_ago,
+      applyUrl: item.apply_url,
+    });
+
     const fresherRoles: FresherRole[] = intakes
-      .filter((item) => item.intake_type === 'fresher')
-      .map((item) => ({
-        id: item.id,
-        title: item.title,
-        ctcLpa: item.compensation,
-        batch: item.batch_or_duration,
-        mode: item.work_mode,
-        skills: item.skills ?? [],
-        openings: item.openings,
-        postedAgo: item.posted_ago,
-        applyUrl: item.apply_url,
-      }));
+      .filter((item) => item.intake_type === 'fresher' || item.intake_type === 'walk_in')
+      .map(mapRole);
+
+    const experiencedRoles: FresherRole[] = intakes
+      .filter((item) => item.intake_type === 'experienced')
+      .map(mapRole);
 
     const internships: InternshipRole[] = intakes
       .filter((item) => item.intake_type === 'internship')
@@ -354,6 +360,7 @@ export async function fetchCompanyDetails(
       careersUrl: c.careers_url,
       tagline: c.tagline,
       fresherRoles,
+      experiencedRoles,
       internships,
       hackathons,
       layoffAlerts,

@@ -94,6 +94,24 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
     return {"companies": len(company_rows), "jobs": len(job_rows)}
 
 
+def expire_stale_jobs(hours: int = 72) -> int:
+    """Mark active job_intakes unseen for more than `hours` as inactive."""
+    from datetime import datetime, timedelta, timezone
+
+    client = get_supabase_client()
+    if client is None:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    res = (
+        client.table("job_intakes")
+        .update({"is_active": False})
+        .eq("is_active", True)
+        .lt("last_seen_at", cutoff)
+        .execute()
+    )
+    return len(res.data or [])
+
+
 def export_to_sql(
     companies: list[ResolvedCompany],
     output_path: Path,
@@ -108,6 +126,10 @@ def export_to_sql(
         f"-- Companies: {len(companies)} | Live Jobs: {sum(len(c.jobs) for c in companies)} | Live Events: {len(event_list)}",
         "-- ============================================================================",
         "",
+        "-- Ensure enum values exist outside transaction block",
+        "alter type public.intake_type add value if not exists 'walk_in';",
+        "alter type public.intake_type add value if not exists 'experienced';",
+        "",
         "begin;",
         "",
         "alter table public.companies",
@@ -116,6 +138,9 @@ def export_to_sql(
         "  add column if not exists ats_slug text,",
         "  add column if not exists fresher_count integer not null default 0,",
         "  add column if not exists intern_count integer not null default 0;",
+        "",
+        "alter table public.job_intakes",
+        "  add column if not exists last_seen_at timestamptz not null default now();",
         "",
         "alter table public.tech_events",
         "  alter column company_id drop not null,",

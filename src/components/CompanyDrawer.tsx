@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { CompanyRecord } from '../types/company';
 
-type DrawerTab = 'fresher' | 'internships' | 'hackathons' | 'layoffs';
+type DrawerTab = 'fresher' | 'experienced' | 'internships' | 'hackathons' | 'layoffs';
 
 interface CompanyDrawerProps {
   company: CompanyRecord | null;
@@ -42,6 +42,8 @@ export function CompanyDrawer({
     }
     if (company.fresherRoles.length > 0) {
       setActiveTab('fresher');
+    } else if ((company.experiencedRoles?.length ?? 0) > 0) {
+      setActiveTab('experienced');
     } else if (company.internships.length > 0) {
       setActiveTab('internships');
     } else if (company.hackathons.length > 0) {
@@ -64,6 +66,7 @@ export function CompanyDrawer({
   const totalOpenings = company
     ? company.fresherRoles.reduce((sum, role) => sum + role.openings, 0)
     : 0;
+  const experiencedRoles = company?.experiencedRoles ?? [];
 
   return (
     <aside
@@ -183,20 +186,20 @@ export function CompanyDrawer({
             </div>
           </div>
 
-          {/* 4-Tile Bento KPI Strip */}
-          <div className="grid grid-cols-4 gap-1.5 border-b border-slate-200/80 bg-slate-50/70 px-4 py-3">
+          {/* 5-Tile Bento KPI Strip */}
+          <div className="grid grid-cols-5 gap-1 border-b border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
             <button
               id="drawer-tab-fresher"
               type="button"
               onClick={() => setActiveTab('fresher')}
-              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+              className={`flex flex-col items-start rounded-xl px-2 py-2 text-left transition-all cursor-pointer ${
                 activeTab === 'fresher'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
               }`}
             >
               <Briefcase className="h-3.5 w-3.5 opacity-80" />
-              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+              <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
                 {totalOpenings}
               </span>
               <span
@@ -209,17 +212,40 @@ export function CompanyDrawer({
             </button>
 
             <button
+              id="drawer-tab-experienced"
+              type="button"
+              onClick={() => setActiveTab('experienced')}
+              className={`flex flex-col items-start rounded-xl px-2 py-2 text-left transition-all cursor-pointer ${
+                activeTab === 'experienced'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5 opacity-80" />
+              <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
+                {experiencedRoles.length}
+              </span>
+              <span
+                className={`mt-1 text-[10px] font-semibold ${
+                  activeTab === 'experienced' ? 'text-blue-100' : 'text-slate-500'
+                }`}
+              >
+                Exp
+              </span>
+            </button>
+
+            <button
               id="drawer-tab-internships"
               type="button"
               onClick={() => setActiveTab('internships')}
-              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+              className={`flex flex-col items-start rounded-xl px-2 py-2 text-left transition-all cursor-pointer ${
                 activeTab === 'internships'
                   ? 'bg-sky-700 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
               }`}
             >
               <GraduationCap className="h-3.5 w-3.5 opacity-80" />
-              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+              <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
                 {company.internships.length}
               </span>
               <span
@@ -235,14 +261,14 @@ export function CompanyDrawer({
               id="drawer-tab-hackathons"
               type="button"
               onClick={() => setActiveTab('hackathons')}
-              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+              className={`flex flex-col items-start rounded-xl px-2 py-2 text-left transition-all cursor-pointer ${
                 activeTab === 'hackathons'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100/80 border border-slate-200/70'
               }`}
             >
               <Trophy className="h-3.5 w-3.5 opacity-80" />
-              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+              <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
                 {company.hackathons.length}
               </span>
               <span
@@ -258,7 +284,7 @@ export function CompanyDrawer({
               id="drawer-tab-layoffs"
               type="button"
               onClick={() => setActiveTab('layoffs')}
-              className={`flex flex-col items-start rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer ${
+              className={`flex flex-col items-start rounded-xl px-2 py-2 text-left transition-all cursor-pointer ${
                 activeTab === 'layoffs'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : company.layoffAlerts.length > 0
@@ -267,7 +293,7 @@ export function CompanyDrawer({
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5 opacity-80" />
-              <span className="mt-1.5 font-mono-data text-sm font-bold leading-none">
+              <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
                 {company.layoffAlerts.length}
               </span>
               <span
@@ -286,6 +312,63 @@ export function CompanyDrawer({
 
           {/* Scrollable Intelligence Content */}
           <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-4 space-y-3">
+            {activeTab === 'experienced' && (
+              <>
+                {experiencedRoles.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                    No active experienced roles listed right now.
+                  </div>
+                ) : (
+                  experiencedRoles.map((role) => (
+                    <div
+                      key={role.id}
+                      className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {role.title}
+                        </h3>
+                        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {role.mode}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-mono-data font-semibold text-blue-700">
+                          {role.ctcLpa}
+                        </span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-600 font-medium">{role.batch}</span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {role.skills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+                        <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
+                        <a
+                          href={role.applyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                        >
+                          Apply
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
             {activeTab === 'fresher' && (
               <>
                 {company.fresherRoles.length === 0 ? (

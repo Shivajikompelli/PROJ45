@@ -214,7 +214,13 @@ def resolve_records(raw_jobs: list[RawJobRecord]) -> list[ResolvedCompany]:
             elif category == "Internship":
                 intern_count += 1
 
-            intake_type = "internship" if category == "Internship" else "fresher"
+            intake_type_map = {
+                "Fresher": "fresher",
+                "Internship": "internship",
+                "Walk-In": "walk_in",
+                "Experienced": "experienced",
+            }
+            intake_type = intake_type_map.get(category, "experienced")
             work_mode = rec.work_mode or infer_work_mode(rec.location, rec.description)
             skills = rec.skills_hint or extract_skills(rec.title, rec.description) or [hub, rec.source.title()]
             comp_label = rec.compensation or category

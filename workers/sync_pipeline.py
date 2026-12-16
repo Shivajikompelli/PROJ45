@@ -31,7 +31,7 @@ def run_pipeline(
     with_events: bool = False,
 ) -> dict[str, int]:
     logger = configure_logging()
-    selected = sources or ["ats", "workday", "adzuna", "jsearch"]
+    selected = sources or ["ats", "workday", "amazon", "eightfold", "adzuna", "jsearch"]
 
     raw_records: list[RawJobRecord] = []
     handler_counts: dict[str, int] = {}
@@ -104,8 +104,8 @@ def main() -> None:
     parser.add_argument(
         "--sources",
         type=str,
-        default="ats,workday,adzuna,jsearch",
-        help="Comma-separated handlers: ats,workday,adzuna,jsearch",
+        default="ats,workday,amazon,eightfold,adzuna,jsearch",
+        help="Comma-separated handlers: ats,workday,amazon,eightfold,adzuna,jsearch",
     )
     parser.add_argument("--max-pages", type=int, default=2, help="Max pages per aggregator query")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and resolve without writing to Supabase")

@@ -1,0 +1,63 @@
+name: Sync HireRadar Live Jobs, Events & Layoffs
+
+on:
+  schedule:
+    # Run every 6 hours (UTC)
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      city:
+        description: 'Target city to sync'
+        required: false
+        default: 'Hyderabad'
+
+jobs:
+  sync-hyderabad:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install worker dependencies
+        run: pip install -r workers/requirements.txt
+
+      - name: Run Multi-Source Job Ingestion Pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: |
+          python3 -m workers.sync_pipeline \
+            --city "${{ github.event.inputs.city || 'Hyderabad' }}" \
+            --sources ats,workday,amazon,eightfold,adzuna,jsearch \
+            --max-pages 3
+
+      - name: Ingest Live Hackathons & Campus Drives
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 -m workers.ingest_events --limit 40
+
+      - name: Scan Google News for Layoffs & Hiring Freezes
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
+        run: python3 -m workers.ingest_layoffs
+
+      - name: Expire Stale Roles Unseen for 72+ Hours
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python3 -c "from workers.pipeline.loader import expire_stale_jobs; print('Expired stale roles:', expire_stale_jobs(72))"

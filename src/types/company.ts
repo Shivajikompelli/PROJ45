@@ -75,6 +75,7 @@ export interface CompanyRecord {
   careersUrl: string;
   tagline: string;
   fresherRoles: FresherRole[];
+  experiencedRoles?: FresherRole[];
   internships: InternshipRole[];
   hackathons: HackathonEvent[];
   layoffAlerts: LayoffAlert[];

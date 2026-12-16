@@ -19,13 +19,16 @@ begin
   end if;
 
   if not exists (select 1 from pg_type where typname = 'intake_type') then
-    create type public.intake_type as enum ('fresher', 'internship');
+    create type public.intake_type as enum ('fresher', 'internship', 'walk_in', 'experienced');
   end if;
 
   if not exists (select 1 from pg_type where typname = 'layoff_severity') then
     create type public.layoff_severity as enum ('Low', 'Medium', 'High');
   end if;
 end $$;
+
+alter type public.intake_type add value if not exists 'walk_in';
+alter type public.intake_type add value if not exists 'experienced';
 
 -- 3. Core table: companies
 create table if not exists public.companies (
@@ -42,7 +45,7 @@ create table if not exists public.companies (
   tier text not null default 'Tier-1 MNC',
   hiring_momentum public.hiring_momentum not null default 'Active Hiring',
   stability_status text not null default 'Stable', -- Stable / Watch / Hiring Freeze / Layoff Alert
-  ats_provider text, -- greenhouse / lever / ashby
+  ats_provider text, -- greenhouse / lever / ashby / workday / smartrecruiters / amazon / eightfold
   ats_slug text,
   fresher_count integer not null default 0 check (fresher_count >= 0),
   intern_count integer not null default 0 check (intern_count >= 0),
@@ -61,7 +64,7 @@ create index if not exists idx_companies_sector
 create index if not exists idx_companies_city_hub
   on public.companies (city, hub);
 
--- 4. Table: job_intakes (Fresher roles & Internships)
+-- 4. Table: job_intakes (Fresher, Internship, Walk-In, and Experienced roles)
 create table if not exists public.job_intakes (
   id text primary key,
   company_id text not null references public.companies (id) on delete cascade,
@@ -76,6 +79,7 @@ create table if not exists public.job_intakes (
   posted_ago text not null default 'Recently',
   apply_url text not null default '',
   is_active boolean not null default true,
+  last_seen_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
 
