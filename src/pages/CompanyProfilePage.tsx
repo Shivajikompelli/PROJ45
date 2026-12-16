@@ -82,6 +82,13 @@ export function CompanyProfilePage({ companySlug, onNavigate }: CompanyProfilePa
         `${company.name} (${company.city}) fresher roles, internships, layoff stability status, official website, and direct career portal apply links.`
       );
     }
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      canonical.setAttribute(
+        'href',
+        `https://www.hireradar.site/company/${encodeURIComponent(company.id)}`
+      );
+    }
   }, [company]);
 
   return (
