@@ -15,6 +15,12 @@ import {
   MOVEEND_DEBOUNCE_MS,
   type RadarQueryFilters,
 } from './lib/radarApi';
+import {
+  loadSavedCompanies,
+  persistSavedCompanies,
+  toSavedEntry,
+  type SavedCompanyEntry,
+} from './lib/savedCompanies';
 import type {
   CityKey,
   CompanyPin,
@@ -28,6 +34,8 @@ import type {
 const DEFAULT_FILTERS: FilterState = {
   city: 'Hyderabad',
   sector: 'All',
+  hiringOnly: false,
+  savedOnly: false,
   fresher: false,
   internship: false,
   hackathons: false,
@@ -41,6 +49,9 @@ export function App() {
   const [viewportTrigger, setViewportTrigger] = useState(0);
   const [hasBounds, setHasBounds] = useState(false);
   const [pins, setPins] = useState<CompanyPin[]>([]);
+  const [savedCompanies, setSavedCompanies] = useState<Record<string, SavedCompanyEntry>>(() =>
+    loadSavedCompanies()
+  );
   const [globalLookupMap, setGlobalLookupMap] = useState<Record<string, CompanyRecord>>({});
   const [globalResults, setGlobalResults] = useState<CompanyRecord[]>([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
@@ -119,14 +130,67 @@ export function App() {
     };
   }, [filters.searchQuery]);
 
-  // Merge DB/viewport pins with any live-discovered global company pins
+  // Merge DB/viewport pins with any live-discovered global company pins + saved watchlist pins
   const combinedPins = useMemo(() => {
     const existingIds = new Set(pins.map((p) => p.id));
-    const extras = Object.values(globalLookupMap)
-      .filter((c) => !existingIds.has(c.id))
-      .map(companyRecordToPin);
+    const extras: CompanyPin[] = [];
+    for (const c of Object.values(globalLookupMap)) {
+      if (!existingIds.has(c.id)) {
+        existingIds.add(c.id);
+        extras.push(companyRecordToPin(c));
+      }
+    }
+    if (filters.savedOnly) {
+      for (const s of Object.values(savedCompanies)) {
+        if (!existingIds.has(s.id)) {
+          existingIds.add(s.id);
+          extras.push({
+            id: s.id,
+            name: s.name,
+            shortCode: s.shortCode,
+            sector: s.sector,
+            industry: s.industry,
+            city: s.city,
+            hub: s.hub,
+            hiringMomentum: 'Selective',
+            coordinates: s.coordinates,
+            fresherOpenings: 0,
+            fresherRoleCount: 0,
+            experiencedCount: 0,
+            internshipCount: 0,
+            hackathonCount: 0,
+            layoffCount: 0,
+          });
+        }
+      }
+    }
     return extras.length > 0 ? [...pins, ...extras] : pins;
-  }, [pins, globalLookupMap]);
+  }, [pins, globalLookupMap, savedCompanies, filters.savedOnly]);
+
+  // Apply client-side Hiring Now & Saved Watchlist filters
+  const visiblePins = useMemo(() => {
+    let list = combinedPins;
+    if (filters.hiringOnly) {
+      list = list.filter((p) => p.fresherOpenings + p.experiencedCount + p.internshipCount > 0);
+    }
+    if (filters.savedOnly) {
+      list = list.filter((p) => Boolean(savedCompanies[p.id]));
+    }
+    return list;
+  }, [combinedPins, filters.hiringOnly, filters.savedOnly, savedCompanies]);
+
+  const handleToggleSaveCompany = useCallback((company: CompanyRecord) => {
+    setSavedCompanies((prev) => {
+      const next = { ...prev };
+      if (next[company.id]) {
+        delete next[company.id];
+      } else {
+        next[company.id] = toSavedEntry(company);
+      }
+      persistSavedCompanies(next);
+      return next;
+    });
+  }, []);
 
   // Debounced (300ms) query on MapLibre `moveend` events
   const handleBoundsChange = useCallback((bounds: MapBounds) => {
@@ -228,18 +292,25 @@ export function App() {
   // Live signal counts & total openings derived directly from current viewport pins & live events
   const signalCounts = useMemo(
     () => ({
-      fresher: combinedPins.filter((p) => p.fresherRoleCount > 0).length,
-      internship: combinedPins.filter((p) => p.internshipCount > 0).length,
-      hackathons: techEvents.length > 0 ? techEvents.length : combinedPins.filter((p) => p.hackathonCount > 0).length,
+      hiringOnly: combinedPins.filter(
+        (p) => p.fresherOpenings + p.experiencedCount + p.internshipCount > 0
+      ).length,
+      savedOnly: Object.keys(savedCompanies).length,
+      fresher: visiblePins.filter((p) => p.fresherRoleCount > 0).length,
+      internship: visiblePins.filter((p) => p.internshipCount > 0).length,
+      hackathons:
+        techEvents.length > 0
+          ? techEvents.length
+          : visiblePins.filter((p) => p.hackathonCount > 0).length,
       globalOnline: techEvents.filter((e) => e.isOnline || e.format === 'Virtual').length,
-      layoffAlerts: combinedPins.filter((p) => p.layoffCount > 0).length,
+      layoffAlerts: visiblePins.filter((p) => p.layoffCount > 0).length,
     }),
-    [combinedPins, techEvents]
+    [combinedPins, visiblePins, savedCompanies, techEvents]
   );
 
   const totalOpenings = useMemo(
-    () => combinedPins.reduce((sum, p) => sum + p.fresherOpenings + p.experiencedCount + p.internshipCount, 0),
-    [combinedPins]
+    () => visiblePins.reduce((sum, p) => sum + p.fresherOpenings + p.experiencedCount + p.internshipCount, 0),
+    [visiblePins]
   );
 
   const handleCitySelect = useCallback((city: CityKey) => {
@@ -252,7 +323,16 @@ export function App() {
   }, []);
 
   const handleToggleSignal = useCallback(
-    (key: 'fresher' | 'internship' | 'hackathons' | 'globalOnline' | 'layoffAlerts') => {
+    (
+      key:
+        | 'hiringOnly'
+        | 'savedOnly'
+        | 'fresher'
+        | 'internship'
+        | 'hackathons'
+        | 'globalOnline'
+        | 'layoffAlerts'
+    ) => {
       setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
     },
     []
@@ -281,6 +361,8 @@ export function App() {
 
   const hasActiveFilters =
     filters.sector !== 'All' ||
+    filters.hiringOnly ||
+    filters.savedOnly ||
     filters.fresher ||
     filters.internship ||
     filters.hackathons ||
@@ -291,7 +373,7 @@ export function App() {
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-slate-100">
       <RadarMap
-        pins={combinedPins}
+        pins={visiblePins}
         selectedCompanyId={selectedPinId}
         activeViewport={activeViewport}
         viewportTrigger={viewportTrigger}
@@ -303,7 +385,7 @@ export function App() {
 
       <TopFilterBar
         filters={filters}
-        visibleCount={combinedPins.length}
+        visibleCount={visiblePins.length}
         totalOpenings={totalOpenings}
         isDrawerOpen={Boolean(selectedPinId) || showHackathonsPanel}
         signalCounts={signalCounts}
@@ -318,7 +400,7 @@ export function App() {
         onOpenAuditModal={() => setIsAuditOpen(true)}
       />
 
-      {hasBounds && combinedPins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
+      {hasBounds && visiblePins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
         <div className="bento-surface fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 flex items-center gap-3 rounded-2xl px-4 py-3 text-xs font-medium text-slate-700">
           <span>No companies match the active filters in this map view.</span>
           <button
@@ -336,6 +418,8 @@ export function App() {
         company={selectedCompany}
         isLoading={isLoadingCompany}
         preferredTab={preferredTab}
+        isSaved={Boolean(selectedCompany && savedCompanies[selectedCompany.id])}
+        onToggleSave={handleToggleSaveCompany}
         onClose={() => handleSelectPin(null)}
       />
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
   Briefcase,
   Building2,
   Calendar,
@@ -22,11 +23,14 @@ import type { CompanyRecord } from '../types/company';
 import { formatSourceBadge } from './PipelineAuditModal';
 
 type DrawerTab = 'fresher' | 'experienced' | 'internships' | 'hackathons' | 'layoffs';
+type WorkModeFilter = 'All' | 'Remote' | 'Hybrid' | 'Onsite';
 
 interface CompanyDrawerProps {
   company: CompanyRecord | null;
   isLoading?: boolean;
   preferredTab?: DrawerTab;
+  isSaved?: boolean;
+  onToggleSave?: (company: CompanyRecord) => void;
   onClose: () => void;
 }
 
@@ -34,9 +38,12 @@ export function CompanyDrawer({
   company,
   isLoading = false,
   preferredTab,
+  isSaved = false,
+  onToggleSave,
   onClose,
 }: CompanyDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
+  const [workModeFilter, setWorkModeFilter] = useState<WorkModeFilter>('All');
   const [liveCheck, setLiveCheck] = useState<LiveJobCheckResult | null>(null);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const isOpen = Boolean(company) || isLoading;
@@ -49,6 +56,7 @@ export function CompanyDrawer({
   useEffect(() => {
     setLiveCheck(null);
     setIsCheckingLive(false);
+    setWorkModeFilter('All');
     if (!company) return;
 
     if (preferredTab) {
@@ -97,11 +105,11 @@ export function CompanyDrawer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const effectiveFresherRoles =
+  const rawFresherRoles =
     company && company.fresherRoles.length > 0
       ? company.fresherRoles
       : (liveCheck?.fresherRoles ?? []);
-  const experiencedRoles =
+  const rawExperiencedRoles =
     company && (company.experiencedRoles?.length ?? 0) > 0
       ? (company.experiencedRoles ?? [])
       : (liveCheck?.experiencedRoles ?? []);
@@ -110,9 +118,18 @@ export function CompanyDrawer({
       ? company.internships
       : (liveCheck?.internships ?? []);
 
-  const totalOpenings = effectiveFresherRoles.reduce((sum, role) => sum + role.openings, 0);
+  const effectiveFresherRoles =
+    workModeFilter === 'All'
+      ? rawFresherRoles
+      : rawFresherRoles.filter((r) => r.mode === workModeFilter);
+  const experiencedRoles =
+    workModeFilter === 'All'
+      ? rawExperiencedRoles
+      : rawExperiencedRoles.filter((r) => r.mode === workModeFilter);
+
+  const totalOpenings = rawFresherRoles.reduce((sum, role) => sum + role.openings, 0);
   const totalLiveRoles =
-    effectiveFresherRoles.length + experiencedRoles.length + effectiveInternships.length;
+    rawFresherRoles.length + rawExperiencedRoles.length + effectiveInternships.length;
 
   const handleManualLiveCheck = () => {
     if (!company || isCheckingLive) return;
@@ -222,15 +239,33 @@ export function CompanyDrawer({
                 </div>
               </div>
 
-              <button
-                id="close-drawer-btn"
-                type="button"
-                onClick={onClose}
-                aria-label="Close company drawer"
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {onToggleSave && (
+                  <button
+                    id="bookmark-company-btn"
+                    type="button"
+                    onClick={() => onToggleSave(company)}
+                    aria-label={isSaved ? 'Remove from saved watchlist' : 'Save company to watchlist'}
+                    title={isSaved ? 'Saved in Watchlist' : 'Save to Watchlist'}
+                    className={`rounded-xl p-1.5 transition-colors cursor-pointer ${
+                      isSaved
+                        ? 'bg-amber-50 text-amber-600 hover:bg-amber-100'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                  >
+                    <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-amber-500' : ''}`} />
+                  </button>
+                )}
+                <button
+                  id="close-drawer-btn"
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close company drawer"
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-slate-600">{company.tagline}</p>
@@ -452,6 +487,27 @@ export function CompanyDrawer({
                 )}
               </div>
             )}
+
+            {/* Work Mode Filter Pill Bar for Fresher & Experienced Tabs */}
+            {(activeTab === 'fresher' || activeTab === 'experienced') &&
+              (rawFresherRoles.length > 0 || rawExperiencedRoles.length > 0) && (
+                <div className="flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1">
+                  {(['All', 'Remote', 'Hybrid', 'Onsite'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setWorkModeFilter(mode)}
+                      className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                        workModeFilter === mode
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              )}
 
             {activeTab === 'experienced' && (
               <>

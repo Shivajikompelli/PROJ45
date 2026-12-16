@@ -102,6 +102,8 @@ export interface CompanyRecord {
 export interface FilterState {
   city: CityKey;
   sector: 'All' | Sector;
+  hiringOnly: boolean;
+  savedOnly: boolean;
   fresher: boolean;
   internship: boolean;
   hackathons: boolean;

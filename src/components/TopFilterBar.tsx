@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
   Briefcase,
   Database,
   Globe,
@@ -10,11 +11,21 @@ import {
   Radar,
   RotateCcw,
   Search,
+  Sparkles,
   Trophy,
   X,
 } from 'lucide-react';
 import { CITY_VIEWPORTS } from '../data/cities';
 import type { CityKey, CompanyRecord, FilterState, Sector } from '../types/company';
+
+type SignalToggleKey =
+  | 'hiringOnly'
+  | 'savedOnly'
+  | 'fresher'
+  | 'internship'
+  | 'hackathons'
+  | 'globalOnline'
+  | 'layoffAlerts';
 
 interface TopFilterBarProps {
   filters: FilterState;
@@ -22,6 +33,8 @@ interface TopFilterBarProps {
   totalOpenings: number;
   isDrawerOpen: boolean;
   signalCounts: {
+    hiringOnly: number;
+    savedOnly: number;
     fresher: number;
     internship: number;
     hackathons: number;
@@ -32,7 +45,7 @@ interface TopFilterBarProps {
   isSearchingGlobal: boolean;
   onCitySelect: (city: CityKey) => void;
   onSectorChange: (sector: 'All' | Sector) => void;
-  onToggleSignal: (key: 'fresher' | 'internship' | 'hackathons' | 'globalOnline' | 'layoffAlerts') => void;
+  onToggleSignal: (key: SignalToggleKey) => void;
   onSearchChange: (value: string) => void;
   onSelectGlobalCompany: (company: CompanyRecord) => void;
   onResetFilters: () => void;
@@ -77,6 +90,8 @@ export function TopFilterBar({
 
   const hasActiveFilters =
     filters.sector !== 'All' ||
+    filters.hiringOnly ||
+    filters.savedOnly ||
     filters.fresher ||
     filters.internship ||
     filters.hackathons ||
@@ -264,6 +279,50 @@ export function TopFilterBar({
           aria-label="Hiring signal toggles"
           className="bento-surface no-scrollbar pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl p-1"
         >
+          <button
+            id="toggle-hiring-only"
+            type="button"
+            onClick={() => onToggleSignal('hiringOnly')}
+            aria-pressed={filters.hiringOnly}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.hiringOnly
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'text-emerald-800 hover:bg-emerald-50'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Hiring Now</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.hiringOnly ? 'text-emerald-100' : 'text-emerald-500'
+              }`}
+            >
+              {signalCounts.hiringOnly}
+            </span>
+          </button>
+
+          <button
+            id="toggle-saved-only"
+            type="button"
+            onClick={() => onToggleSignal('savedOnly')}
+            aria-pressed={filters.savedOnly}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.savedOnly
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>Saved</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.savedOnly ? 'text-amber-100' : 'text-slate-400'
+              }`}
+            >
+              {signalCounts.savedOnly}
+            </span>
+          </button>
+
           <button
             id="toggle-fresher"
             type="button"
