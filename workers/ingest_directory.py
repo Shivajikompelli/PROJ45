@@ -487,6 +487,8 @@ def fetch_wikidata_india_companies(limit: int = 500) -> tuple[str, list[Director
     """Fetch verified Indian companies (Hyderabad, Bengaluru, Pune, Mumbai, NCR, Chennai, etc.) with websites."""
     sparql = f"""
 SELECT DISTINCT ?companyLabel ?website ?coord ?countryCode ?industryLabel ?employees ?hqLabel WHERE {{
+  VALUES ?type {{ wd:Q4830453 wd:Q6881511 wd:Q891723 wd:Q783794 }}
+  ?company wdt:P31 ?type .
   ?company wdt:P17 wd:Q668 .
   ?company wdt:P856 ?website .
   ?company wdt:P159 ?hq .

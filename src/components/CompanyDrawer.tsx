@@ -6,13 +6,17 @@ import {
   Calendar,
   CheckCircle2,
   ExternalLink,
+  Globe,
   GraduationCap,
+  Loader2,
   MapPin,
+  RefreshCw,
   ShieldCheck,
   Trophy,
   Users,
   X,
 } from 'lucide-react';
+import { checkLiveAtsJobs, type LiveJobCheckResult } from '../lib/liveJobCheck';
 import type { CompanyRecord } from '../types/company';
 import { formatSourceBadge } from './PipelineAuditModal';
 
@@ -32,16 +36,23 @@ export function CompanyDrawer({
   onClose,
 }: CompanyDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
+  const [liveCheck, setLiveCheck] = useState<LiveJobCheckResult | null>(null);
+  const [isCheckingLive, setIsCheckingLive] = useState(false);
   const isOpen = Boolean(company) || isLoading;
 
-  // Reset tab when a new company is selected
+  const syncedJobCount = company
+    ? company.fresherRoles.length + (company.experiencedRoles?.length ?? 0) + company.internships.length
+    : 0;
+
+  // Reset tab & run automatic live ATS job check for directory companies with 0 synced jobs
   useEffect(() => {
+    setLiveCheck(null);
+    setIsCheckingLive(false);
     if (!company) return;
+
     if (preferredTab) {
       setActiveTab(preferredTab);
-      return;
-    }
-    if (company.fresherRoles.length > 0) {
+    } else if (company.fresherRoles.length > 0) {
       setActiveTab('fresher');
     } else if ((company.experiencedRoles?.length ?? 0) > 0) {
       setActiveTab('experienced');
@@ -50,9 +61,25 @@ export function CompanyDrawer({
     } else if (company.hackathons.length > 0) {
       setActiveTab('hackathons');
     } else {
-      setActiveTab('layoffs');
+      setActiveTab('fresher');
     }
-  }, [company, preferredTab]);
+
+    if (syncedJobCount === 0) {
+      let cancelled = false;
+      setIsCheckingLive(true);
+      checkLiveAtsJobs(company).then((res) => {
+        if (cancelled) return;
+        setLiveCheck(res);
+        setIsCheckingLive(false);
+        if (res.fresherRoles.length > 0) setActiveTab('fresher');
+        else if (res.experiencedRoles.length > 0) setActiveTab('experienced');
+        else if (res.internships.length > 0) setActiveTab('internships');
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [company, preferredTab, syncedJobCount]);
 
   // Close drawer on Escape
   useEffect(() => {
@@ -64,10 +91,31 @@ export function CompanyDrawer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const totalOpenings = company
-    ? company.fresherRoles.reduce((sum, role) => sum + role.openings, 0)
-    : 0;
-  const experiencedRoles = company?.experiencedRoles ?? [];
+  const effectiveFresherRoles =
+    company && company.fresherRoles.length > 0
+      ? company.fresherRoles
+      : (liveCheck?.fresherRoles ?? []);
+  const experiencedRoles =
+    company && (company.experiencedRoles?.length ?? 0) > 0
+      ? (company.experiencedRoles ?? [])
+      : (liveCheck?.experiencedRoles ?? []);
+  const effectiveInternships =
+    company && company.internships.length > 0
+      ? company.internships
+      : (liveCheck?.internships ?? []);
+
+  const totalOpenings = effectiveFresherRoles.reduce((sum, role) => sum + role.openings, 0);
+  const totalLiveRoles =
+    effectiveFresherRoles.length + experiencedRoles.length + effectiveInternships.length;
+
+  const handleManualLiveCheck = () => {
+    if (!company || isCheckingLive) return;
+    setIsCheckingLive(true);
+    checkLiveAtsJobs(company).then((res) => {
+      setLiveCheck(res);
+      setIsCheckingLive(false);
+    });
+  };
 
   return (
     <aside
@@ -247,7 +295,7 @@ export function CompanyDrawer({
             >
               <GraduationCap className="h-3.5 w-3.5 opacity-80" />
               <span className="mt-1.5 font-mono-data text-xs font-bold leading-none">
-                {company.internships.length}
+                {effectiveInternships.length}
               </span>
               <span
                 className={`mt-1 text-[10px] font-semibold ${
@@ -313,6 +361,86 @@ export function CompanyDrawer({
 
           {/* Scrollable Intelligence Content */}
           <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-4 space-y-3">
+            {/* Live On-Demand ATS Job Availability Banner for Directory Companies */}
+            {syncedJobCount === 0 && (
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-3">
+                {isCheckingLive ? (
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0" />
+                    <span>Checking live openings on official ATS portals...</span>
+                  </div>
+                ) : liveCheck && liveCheck.totalFound > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Live ATS verified ({liveCheck.provider}) · {liveCheck.totalFound} open roles
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleManualLiveCheck}
+                      title="Refresh live ATS check"
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                        <Globe className="h-3.5 w-3.5 text-slate-500" />
+                        Direct Apply &amp; Live Job Search
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleManualLiveCheck}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 hover:bg-slate-200/70 cursor-pointer"
+                      >
+                        <RefreshCw className="h-2.5 w-2.5" />
+                        Re-check
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {totalLiveRoles === 0
+                        ? `${company.name} hosts jobs on a custom portal. Check live openings directly:`
+                        : ''}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <a
+                        href={company.careersUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                      >
+                        Official Careers
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                      <a
+                        href={`https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(company.name)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        LinkedIn Jobs
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                      <a
+                        href={`https://www.google.com/search?q=${encodeURIComponent(`${company.name} jobs careers`)}&ibp=htl;jobs`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Google Jobs
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'experienced' && (
               <>
                 {experiencedRoles.length === 0 ? (
@@ -379,12 +507,12 @@ export function CompanyDrawer({
             )}
             {activeTab === 'fresher' && (
               <>
-                {company.fresherRoles.length === 0 ? (
+                {effectiveFresherRoles.length === 0 ? (
                   <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
                     No active fresher roles listed right now.
                   </div>
                 ) : (
-                  company.fresherRoles.map((role) => (
+                  effectiveFresherRoles.map((role) => (
                     <div
                       key={role.id}
                       className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300"
@@ -448,12 +576,12 @@ export function CompanyDrawer({
 
             {activeTab === 'internships' && (
               <>
-                {company.internships.length === 0 ? (
+                {effectiveInternships.length === 0 ? (
                   <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
                     No active internship tracks published for this cycle.
                   </div>
                 ) : (
-                  company.internships.map((intern) => (
+                  effectiveInternships.map((intern) => (
                     <div
                       key={intern.id}
                       className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs"
