@@ -7,15 +7,19 @@ import {
   Globe,
   GraduationCap,
   Loader2,
+  LogIn,
+  LogOut,
   MapPin,
   Radar,
   RotateCcw,
   Search,
   Sparkles,
   Trophy,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import { CITY_VIEWPORTS } from '../data/cities';
+import type { UserProfile } from '../lib/authService';
 import type { CityKey, CompanyRecord, FilterState, Sector } from '../types/company';
 
 type SignalToggleKey =
@@ -43,6 +47,8 @@ interface TopFilterBarProps {
   };
   globalResults: CompanyRecord[];
   isSearchingGlobal: boolean;
+  isAuthenticated: boolean;
+  userProfile: UserProfile | null;
   onCitySelect: (city: CityKey) => void;
   onSectorChange: (sector: 'All' | Sector) => void;
   onToggleSignal: (key: SignalToggleKey) => void;
@@ -50,6 +56,9 @@ interface TopFilterBarProps {
   onSelectGlobalCompany: (company: CompanyRecord) => void;
   onResetFilters: () => void;
   onOpenAuditModal: () => void;
+  onOpenAuthModal: () => void;
+  onOpenProfileModal: () => void;
+  onSignOut: () => void;
 }
 
 const SECTORS: Array<'All' | Sector> = ['All', 'IT', 'Non-IT'];
@@ -62,6 +71,8 @@ export function TopFilterBar({
   signalCounts,
   globalResults,
   isSearchingGlobal,
+  isAuthenticated,
+  userProfile,
   onCitySelect,
   onSectorChange,
   onToggleSignal,
@@ -69,6 +80,9 @@ export function TopFilterBar({
   onSelectGlobalCompany,
   onResetFilters,
   onOpenAuditModal,
+  onOpenAuthModal,
+  onOpenProfileModal,
+  onSignOut,
 }: TopFilterBarProps) {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
@@ -239,6 +253,44 @@ export function TopFilterBar({
             </div>
           )}
         </div>
+
+        {/* Auth / Profile Cell */}
+        {isAuthenticated ? (
+          <div className="bento-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1">
+            <button
+              id="open-profile-btn"
+              type="button"
+              onClick={onOpenProfileModal}
+              className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              title="Edit your career profile & recruiter preferences"
+            >
+              <UserCircle2 className="h-4 w-4 text-blue-700" />
+              <span className="max-w-[96px] truncate">
+                {userProfile?.fullName?.split(' ')[0] || 'Profile'}
+              </span>
+            </button>
+            <button
+              id="sign-out-btn"
+              type="button"
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <button
+            id="open-auth-btn"
+            type="button"
+            onClick={onOpenAuthModal}
+            className="bento-surface pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>Sign In</span>
+          </button>
+        )}
       </div>
 
       {/* Row 2: Sector Segmented Control + Intelligence Toggles */}

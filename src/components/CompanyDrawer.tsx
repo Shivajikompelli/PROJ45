@@ -17,9 +17,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  trackActivityEvent,
+  type SponsoredSlot,
+} from '../lib/authService';
 import { cacheGlobalCompany } from '../lib/globalDirectory';
 import { checkLiveAtsJobs, type LiveJobCheckResult } from '../lib/liveJobCheck';
 import type { CompanyRecord } from '../types/company';
+import { NativeAdCard } from './NativeAdCard';
 import { formatSourceBadge } from './PipelineAuditModal';
 
 type DrawerTab = 'fresher' | 'experienced' | 'internships' | 'hackathons' | 'layoffs';
@@ -30,6 +35,9 @@ interface CompanyDrawerProps {
   isLoading?: boolean;
   preferredTab?: DrawerTab;
   isSaved?: boolean;
+  sponsoredSlot?: SponsoredSlot | null;
+  userId?: string | null;
+  careerStage?: string;
   onToggleSave?: (company: CompanyRecord) => void;
   onClose: () => void;
 }
@@ -39,6 +47,9 @@ export function CompanyDrawer({
   isLoading = false,
   preferredTab,
   isSaved = false,
+  sponsoredSlot = null,
+  userId = null,
+  careerStage,
   onToggleSave,
   onClose,
 }: CompanyDrawerProps) {
@@ -828,6 +839,15 @@ export function CompanyDrawer({
               </>
             )}
 
+            {/* Non-Intrusive Contextual Native Sponsor / Partner Card */}
+            <NativeAdCard
+              slot={sponsoredSlot}
+              userId={userId}
+              careerStage={careerStage}
+              companyId={company.id}
+              city={company.city}
+            />
+
             {/* Campus Address Card */}
             <div className="rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5">
               <div className="flex items-start gap-2 text-[11px] text-slate-500">
@@ -845,6 +865,16 @@ export function CompanyDrawer({
                 href={company.websiteUrl}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() =>
+                  trackActivityEvent({
+                    userId,
+                    eventType: 'website_click',
+                    companyId: company.id,
+                    targetLabel: company.name,
+                    city: company.city,
+                    careerStage,
+                  })
+                }
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 shrink-0"
               >
                 <span>Website</span>
@@ -856,6 +886,16 @@ export function CompanyDrawer({
               href={company.careersUrl}
               target="_blank"
               rel="noreferrer"
+              onClick={() =>
+                trackActivityEvent({
+                  userId,
+                  eventType: 'apply_click',
+                  companyId: company.id,
+                  targetLabel: company.name,
+                  city: company.city,
+                  careerStage,
+                })
+              }
               className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
             >
               <span>{company.name} Careers &amp; Apply</span>

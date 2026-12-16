@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { RotateCcw } from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
 import { CompanyDrawer } from './components/CompanyDrawer';
 import { HackathonsPanel } from './components/HackathonsPanel';
+import { OnboardingModal } from './components/OnboardingModal';
 import { PipelineAuditModal } from './components/PipelineAuditModal';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
+import {
+  FALLBACK_SPONSORED_SLOTS,
+  fetchSponsoredSlots,
+  fetchUserProfile,
+  signOutUser,
+  syncSavedCompanyToCloud,
+  trackActivityEvent,
+  type SponsoredSlot,
+  type UserProfile,
+} from './lib/authService';
 import { cacheGlobalCompany, companyRecordToPin, searchGlobalCompanies } from './lib/globalDirectory';
 import {
   createDebouncedBoundsFetcher,
@@ -21,6 +34,7 @@ import {
   toSavedEntry,
   type SavedCompanyEntry,
 } from './lib/savedCompanies';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import type {
   CityKey,
   CompanyPin,
@@ -44,6 +58,25 @@ const DEFAULT_FILTERS: FilterState = {
   searchQuery: '',
 };
 
+function buildDefaultProfile(user: User): UserProfile {
+  return {
+    id: user.id,
+    email: user.email ?? '',
+    fullName: (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || '',
+    careerStage: 'Student',
+    graduationYear: '2026',
+    collegeOrCompany: '',
+    preferredCities: ['Hyderabad'],
+    preferredWorkMode: 'Any',
+    primarySkills: [],
+    resumeOrLinkedinUrl: '',
+    openToRecruiters: false,
+    consentJobAlerts: true,
+    consentPartnerOffers: false,
+    onboardingCompleted: false,
+  };
+}
+
 export function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [viewportTrigger, setViewportTrigger] = useState(0);
@@ -52,6 +85,11 @@ export function App() {
   const [savedCompanies, setSavedCompanies] = useState<Record<string, SavedCompanyEntry>>(() =>
     loadSavedCompanies()
   );
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [sponsoredSlots, setSponsoredSlots] = useState<SponsoredSlot[]>(FALLBACK_SPONSORED_SLOTS);
   const [globalLookupMap, setGlobalLookupMap] = useState<Record<string, CompanyRecord>>({});
   const [globalResults, setGlobalResults] = useState<CompanyRecord[]>([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
@@ -179,18 +217,102 @@ export function App() {
     return list;
   }, [combinedPins, filters.hiringOnly, filters.savedOnly, savedCompanies]);
 
-  const handleToggleSaveCompany = useCallback((company: CompanyRecord) => {
-    setSavedCompanies((prev) => {
-      const next = { ...prev };
-      if (next[company.id]) {
-        delete next[company.id];
-      } else {
-        next[company.id] = toSavedEntry(company);
+  // Listen to Supabase Auth session & load career profile (triggers 15s onboarding once)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+
+    const loadUserAndProfile = async (user: User | null) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (!user) {
+        setUserProfile(null);
+        return;
       }
-      persistSavedCompanies(next);
-      return next;
+      const existing = await fetchUserProfile(user.id);
+      if (!active) return;
+      if (existing) {
+        setUserProfile(existing);
+        if (!existing.onboardingCompleted) {
+          setIsProfileOpen(true);
+        }
+      } else {
+        setUserProfile(buildDefaultProfile(user));
+        setIsProfileOpen(true);
+      }
+    };
+
+    supabase.auth.getUser().then(({ data }) => {
+      void loadUserAndProfile(data.user ?? null);
     });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      void loadUserAndProfile(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
+
+  // Fetch active native sponsor slots once on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetchSponsoredSlots('company_drawer').then((slots) => {
+      if (!cancelled && slots.length > 0) setSponsoredSlots(slots);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Pick the most relevant native sponsor card for the user's career stage
+  const activeSponsorSlot = useMemo(() => {
+    if (sponsoredSlots.length === 0) return null;
+    const stage = userProfile?.careerStage;
+    if (stage) {
+      const matched = sponsoredSlots.find(
+        (s) => s.targetStages.includes(stage) || s.targetStages.includes('All')
+      );
+      if (matched) return matched;
+    }
+    return sponsoredSlots[0];
+  }, [sponsoredSlots, userProfile?.careerStage]);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    setAuthUser(null);
+    setUserProfile(null);
+  }, []);
+
+  const handleToggleSaveCompany = useCallback(
+    (company: CompanyRecord) => {
+      setSavedCompanies((prev) => {
+        const next = { ...prev };
+        const isSaving = !next[company.id];
+        if (isSaving) {
+          next[company.id] = toSavedEntry(company);
+        } else {
+          delete next[company.id];
+        }
+        persistSavedCompanies(next);
+        if (authUser) {
+          void syncSavedCompanyToCloud(authUser.id, company, isSaving);
+        }
+        trackActivityEvent({
+          userId: authUser?.id,
+          eventType: 'save_company',
+          companyId: company.id,
+          targetLabel: isSaving ? 'save' : 'unsave',
+          city: company.city,
+          careerStage: userProfile?.careerStage,
+        });
+        return next;
+      });
+    },
+    [authUser, userProfile?.careerStage]
+  );
 
   // Debounced (300ms) query on MapLibre `moveend` events
   const handleBoundsChange = useCallback((bounds: MapBounds) => {
@@ -229,6 +351,15 @@ export function App() {
         return;
       }
 
+      trackActivityEvent({
+        userId: authUser?.id,
+        eventType: 'company_view',
+        companyId: pin.id,
+        targetLabel: pin.name,
+        city: pin.city,
+        careerStage: userProfile?.careerStage,
+      });
+
       // If this pin came from Live Global Search, open it immediately
       const globalRecord = globalLookupMap[pin.id];
       if (globalRecord) {
@@ -253,7 +384,7 @@ export function App() {
         }
       }
     },
-    [globalLookupMap]
+    [globalLookupMap, authUser?.id, userProfile?.careerStage]
   );
 
   // Selecting a company from Global Directory dropdown flies the map there, opens its drawer,
@@ -391,6 +522,8 @@ export function App() {
         signalCounts={signalCounts}
         globalResults={globalResults}
         isSearchingGlobal={isSearchingGlobal}
+        isAuthenticated={Boolean(authUser)}
+        userProfile={userProfile}
         onCitySelect={handleCitySelect}
         onSectorChange={handleSectorChange}
         onToggleSignal={handleToggleSignal}
@@ -398,6 +531,9 @@ export function App() {
         onSelectGlobalCompany={handleSelectGlobalCompany}
         onResetFilters={handleResetFilters}
         onOpenAuditModal={() => setIsAuditOpen(true)}
+        onOpenAuthModal={() => setIsAuthOpen(true)}
+        onOpenProfileModal={() => setIsProfileOpen(true)}
+        onSignOut={handleSignOut}
       />
 
       {hasBounds && visiblePins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
@@ -419,6 +555,9 @@ export function App() {
         isLoading={isLoadingCompany}
         preferredTab={preferredTab}
         isSaved={Boolean(selectedCompany && savedCompanies[selectedCompany.id])}
+        sponsoredSlot={activeSponsorSlot}
+        userId={authUser?.id ?? null}
+        careerStage={userProfile?.careerStage}
         onToggleSave={handleToggleSaveCompany}
         onClose={() => handleSelectPin(null)}
       />
@@ -436,6 +575,21 @@ export function App() {
       )}
 
       <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
+
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onSuccess={() => setIsAuthOpen(false)}
+      />
+
+      {authUser && userProfile && (
+        <OnboardingModal
+          isOpen={isProfileOpen}
+          initialProfile={userProfile}
+          onSaved={(updated) => setUserProfile(updated)}
+          onClose={() => setIsProfileOpen(false)}
+        />
+      )}
     </main>
   );
 }
