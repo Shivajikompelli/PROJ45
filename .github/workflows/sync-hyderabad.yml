@@ -80,4 +80,4 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python3 -m workers.reaper --link-sample 50
+        run: python3 -m workers.reaper --max-link-checks 50
