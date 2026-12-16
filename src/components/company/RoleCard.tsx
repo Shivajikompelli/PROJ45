@@ -1,0 +1,105 @@
+import { ExternalLink, ShieldCheck } from 'lucide-react';
+import type { AppliedJobRecord } from '../../lib/authService';
+import type { FresherRole } from '../../types/company';
+import { formatSourceBadge } from '../monetization/PipelineAuditModal';
+
+interface RoleCardProps {
+  role: FresherRole;
+  companyId: string;
+  variant: 'fresher' | 'experienced';
+  isApplied: boolean;
+  onTrackApplied?: (job: AppliedJobRecord) => void;
+}
+
+export function RoleCard({
+  role,
+  companyId,
+  variant,
+  isApplied,
+  onTrackApplied,
+}: RoleCardProps) {
+  return (
+    <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="text-sm font-bold text-slate-900 leading-snug">{role.title}</h3>
+        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+          {role.mode}
+        </span>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+        <span
+          className={`font-mono-data font-semibold ${
+            variant === 'fresher' ? 'text-emerald-700' : 'text-blue-700'
+          }`}
+        >
+          {role.ctcLpa}
+        </span>
+        <span className="text-slate-400">•</span>
+        <span className="text-slate-600 font-medium">
+          {variant === 'fresher' ? `Batch ${role.batch}` : role.batch}
+        </span>
+        {variant === 'fresher' && (
+          <>
+            <span className="text-slate-400">•</span>
+            <span className="font-mono-data text-slate-500">{role.openings} openings</span>
+          </>
+        )}
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {role.skills.map((skill) => (
+          <span
+            key={skill}
+            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+          >
+            {skill}
+          </span>
+        ))}
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+          <ShieldCheck className="h-3 w-3" />
+          {formatSourceBadge(role.sourceList, role.sourceTier)}
+        </span>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+        <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
+        <div className="flex items-center gap-2.5">
+          {onTrackApplied && (
+            <button
+              type="button"
+              onClick={() =>
+                onTrackApplied({
+                  jobId: role.id,
+                  companyId,
+                  jobTitle: role.title,
+                  status: isApplied ? 'saved' : 'applied',
+                  applyUrl: role.applyUrl,
+                })
+              }
+              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                isApplied
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {isApplied ? 'Applied ✓' : 'Track'}
+            </button>
+          )}
+          <a
+            href={role.applyUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+          >
+            Apply
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -8,9 +8,9 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import type { SponsoredSlot } from '../lib/authService';
-import type { HackathonEvent } from '../types/company';
-import { NativeAdCard } from './NativeAdCard';
+import type { SponsoredSlot } from '../../lib/authService';
+import type { HackathonEvent } from '../../types/company';
+import { NativeAdCard } from '../monetization/NativeAdCard';
 
 interface HackathonsPanelProps {
   events: HackathonEvent[];

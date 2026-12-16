@@ -4,7 +4,7 @@ import {
   incrementSponsorMetric,
   trackActivityEvent,
   type SponsoredSlot,
-} from '../lib/authService';
+} from '../../lib/authService';
 
 interface NativeAdCardProps {
   slot: SponsoredSlot | null;

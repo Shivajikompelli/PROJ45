@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Sparkles, X } from 'lucide-react';
-import { upsertUserProfile, type CareerStatus, type UserProfile } from '../lib/authService';
+import { upsertUserProfile, type CareerStatus, type UserProfile } from '../../lib/authService';
 
 interface OnboardingModalProps {
   isOpen: boolean;

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { Layers, LocateFixed, Minus, Plus } from 'lucide-react';
-import { INITIAL_VIEWPORT } from '../data/cities';
-import type { CityViewport, CompanyPin, MapBounds } from '../types/company';
+import { INITIAL_VIEWPORT } from '../../data/cities';
+import type { CityViewport, CompanyPin, MapBounds } from '../../types/company';
+import { MapControls } from './MapControls';
+import { BASEMAPS, MapLegendBar, type BasemapKey } from './MapLegendBar';
 
 // MapLibre GL v6 requires an explicit worker URL when bundled with Vite
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
@@ -17,26 +18,6 @@ interface RadarMapProps {
   onSelectPin: (pin: CompanyPin | null) => void;
   onBoundsChange: (bounds: MapBounds) => void;
 }
-
-type BasemapKey = 'liberty' | 'voyager' | 'positron';
-
-const BASEMAPS: Array<{ key: BasemapKey; label: string; url: string }> = [
-  {
-    key: 'liberty',
-    label: 'Streets',
-    url: 'https://tiles.openfreemap.org/styles/liberty',
-  },
-  {
-    key: 'voyager',
-    label: 'Voyager',
-    url: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
-  },
-  {
-    key: 'positron',
-    label: 'Light',
-    url: 'https://tiles.openfreemap.org/styles/positron',
-  },
-];
 
 const SOURCE_ID = 'hire-radar-companies';
 const CLUSTER_LAYER_ID = 'hire-radar-clusters';
@@ -448,101 +429,15 @@ export function RadarMap({
         </div>
       )}
 
-      {/* Bottom-left Bento Legend + Basemap Switcher */}
-      <div className="pointer-events-none fixed bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
-        <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-700 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">IT Hiring</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-700 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Non-IT Hiring</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-600 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Directory</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white shadow-xs" />
-            <span className="font-medium text-slate-700">Layoff Alert</span>
-          </div>
-        </div>
+      <MapLegendBar basemap={basemap} onBasemapChange={handleBasemapChange} />
 
-        <div
-          role="group"
-          aria-label="Map style switcher"
-          className="bento-surface pointer-events-auto flex items-center gap-1 rounded-2xl p-1 text-xs"
-        >
-          <Layers className="ml-2 mr-0.5 h-3.5 w-3.5 text-slate-400" />
-          {BASEMAPS.map((item) => (
-            <button
-              key={item.key}
-              id={`basemap-${item.key}`}
-              type="button"
-              onClick={() => handleBasemapChange(item.key)}
-              className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                basemap === item.key
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="bento-surface pointer-events-auto hidden md:flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-[11px] font-semibold text-slate-500">
-          <a href="/jobs/hyderabad" className="hover:text-slate-900 transition-colors">
-            Directory
-          </a>
-          <span className="text-slate-300">·</span>
-          <a href="/privacy" className="hover:text-slate-900 transition-colors">
-            Privacy
-          </a>
-          <span className="text-slate-300">·</span>
-          <a href="/terms" className="hover:text-slate-900 transition-colors">
-            Terms
-          </a>
-        </div>
-      </div>
-
-      {/* Bottom-right Custom Map Controls */}
-      <div
-        className={`bento-surface fixed bottom-10 z-10 flex flex-col overflow-hidden rounded-xl transition-all duration-300 ${
-          selectedCompanyId ? 'right-4 lg:right-[440px]' : 'right-4'
-        }`}
-      >
-        <button
-          id="map-zoom-in"
-          type="button"
-          onClick={handleZoomIn}
-          title="Zoom in"
-          className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-100/90 transition-colors cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
-        <div className="h-px bg-slate-200/80" />
-        <button
-          id="map-zoom-out"
-          type="button"
-          onClick={handleZoomOut}
-          title="Zoom out"
-          className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-100/90 transition-colors cursor-pointer"
-        >
-          <Minus className="h-4 w-4" />
-        </button>
-        <div className="h-px bg-slate-200/80" />
-        <button
-          id="map-recenter"
-          type="button"
-          onClick={handleRecenter}
-          title={`Recenter on ${activeViewport.label}`}
-          className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-100/90 transition-colors cursor-pointer"
-        >
-          <LocateFixed className="h-4 w-4" />
-        </button>
-      </div>
+      <MapControls
+        isDrawerOpen={Boolean(selectedCompanyId)}
+        recenterLabel={activeViewport.label}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onRecenter={handleRecenter}
+      />
     </div>
   );
 }

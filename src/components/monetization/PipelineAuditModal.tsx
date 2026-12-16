@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { fetchPipelineAuditStats, type PipelineAuditStats } from '../lib/radarApi';
+import { fetchPipelineAuditStats, type PipelineAuditStats } from '../../lib/radarApi';
 
 interface PipelineAuditModalProps {
   isOpen: boolean;

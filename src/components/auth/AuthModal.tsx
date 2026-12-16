@@ -4,7 +4,7 @@ import {
   signInWithEmailPassword,
   signInWithGoogle,
   signUpWithEmailPassword,
-} from '../lib/authService';
+} from '../../lib/authService';
 
 interface AuthModalProps {
   isOpen: boolean;
