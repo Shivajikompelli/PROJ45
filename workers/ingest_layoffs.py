@@ -365,11 +365,17 @@ def run(
     if not dry_run and client is None:
         logger.warning("Supabase credentials not configured; running in dry-run mode.")
 
-    llm_ready = bool(get_llm_config()["api_key"])
+    llm_cfg = get_llm_config()
+    active_providers = []
+    if llm_cfg["gemini_api_key"]:
+        active_providers.append(f"gemini:{llm_cfg['gemini_model']}")
+    if llm_cfg["nvidia_api_key"]:
+        active_providers.append(f"nvidia:{llm_cfg['nvidia_model']}")
+    extractor_label = " -> ".join(active_providers) if active_providers else "heuristic-fallback"
     logger.info(
         "Starting layoff scan for %d companies (extractor=%s)",
         len(companies),
-        "llm" if llm_ready else "heuristic-fallback",
+        extractor_label,
     )
 
     results: list[dict[str, Any]] = []
