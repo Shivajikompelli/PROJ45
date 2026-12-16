@@ -38,9 +38,11 @@ export function GlobalSearchBox({
   return (
     <div
       ref={searchBoxRef}
-      className="bento-surface pointer-events-auto relative flex items-center rounded-2xl px-3 py-1.5 w-60 lg:w-64"
+      className={`bento-surface pointer-events-auto relative flex h-11 items-center rounded-2xl px-3.5 transition-all w-full sm:w-64 lg:w-72 ${
+        isSearchFocused ? 'ring-2 ring-slate-900/15' : ''
+      }`}
     >
-      <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+      <Search className="h-4 w-4 text-slate-400 shrink-0" />
       <input
         id="company-search-input"
         type="text"
@@ -51,7 +53,7 @@ export function GlobalSearchBox({
           setIsSearchFocused(true);
         }}
         placeholder="Search any company worldwide..."
-        className="w-full bg-transparent px-2 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
+        className="w-full bg-transparent px-2.5 py-1 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
       />
       {isSearchingGlobal && (
         <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0 mr-1" />
@@ -61,24 +63,24 @@ export function GlobalSearchBox({
           type="button"
           onClick={() => onChange('')}
           aria-label="Clear search"
-          className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
         >
           <X className="h-3.5 w-3.5" />
         </button>
       )}
 
       {showGlobalDropdown && (
-        <div className="bento-surface absolute left-0 top-full mt-2 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl z-40">
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2">
+        <div className="absolute left-0 top-full mt-2 w-80 max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl z-50">
+          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2.5">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              <Globe className="h-3 w-3 text-indigo-600" />
+              <Globe className="h-3.5 w-3.5 text-indigo-600" />
               Global Company Directory (World)
             </span>
             {isSearchingGlobal && (
-              <span className="text-[10px] font-medium text-indigo-600">Searching...</span>
+              <span className="text-[10px] font-semibold text-indigo-600">Searching...</span>
             )}
           </div>
-          <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
             {globalResults.map((company) => (
               <button
                 key={company.id}
@@ -87,9 +89,9 @@ export function GlobalSearchBox({
                   onSelectGlobalCompany(company);
                   setIsSearchFocused(false);
                 }}
-                className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-[11px] font-bold text-white">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">
                   {company.shortCode}
                 </div>
                 <div className="min-w-0 flex-1">
