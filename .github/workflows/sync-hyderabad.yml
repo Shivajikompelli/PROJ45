@@ -37,7 +37,7 @@ jobs:
         run: |
           python3 -m workers.sync_pipeline \
             --city "${{ github.event.inputs.city || 'Hyderabad' }}" \
-            --sources ats,workday,amazon,eightfold,adzuna,jsearch \
+            --sources ats,workday,amazon,oracle_hcm,adzuna,jsearch \
             --max-pages 3
 
       - name: Ingest Live Hackathons & Campus Drives

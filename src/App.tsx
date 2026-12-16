@@ -142,7 +142,7 @@ export function App() {
   );
 
   const totalOpenings = useMemo(
-    () => pins.reduce((sum, p) => sum + p.fresherOpenings + p.internshipCount, 0),
+    () => pins.reduce((sum, p) => sum + p.fresherOpenings + p.experiencedCount + p.internshipCount, 0),
     [pins]
   );
 

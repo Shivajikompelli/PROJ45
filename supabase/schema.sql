@@ -159,6 +159,19 @@ create policy "Public read layoff_events"
 -- 8. Spatial RPC: get_companies_in_bounds
 -- Queries companies inside a MapLibre bounding box with aggregated signal counts
 -- and optional sector / signal / search filters.
+drop function if exists public.get_companies_in_bounds(
+  double precision,
+  double precision,
+  double precision,
+  double precision,
+  text,
+  boolean,
+  boolean,
+  boolean,
+  boolean,
+  text
+);
+
 create or replace function public.get_companies_in_bounds(
   min_lng double precision,
   min_lat double precision,
@@ -184,6 +197,7 @@ returns table (
   lat double precision,
   fresher_openings integer,
   fresher_role_count integer,
+  experienced_count integer,
   internship_count integer,
   hackathon_count integer,
   layoff_count integer
@@ -212,7 +226,7 @@ as $$
           select sum(ji.openings)::integer
           from public.job_intakes ji
           where ji.company_id = c.id
-            and ji.intake_type = 'fresher'
+            and ji.intake_type in ('fresher', 'walk_in')
             and ji.is_active = true
         ),
         0
@@ -221,9 +235,16 @@ as $$
         select count(*)::integer
         from public.job_intakes ji
         where ji.company_id = c.id
-          and ji.intake_type = 'fresher'
+          and ji.intake_type in ('fresher', 'walk_in')
           and ji.is_active = true
       ) as fresher_role_count,
+      (
+        select count(*)::integer
+        from public.job_intakes ji
+        where ji.company_id = c.id
+          and ji.intake_type = 'experienced'
+          and ji.is_active = true
+      ) as experienced_count,
       (
         select count(*)::integer
         from public.job_intakes ji
@@ -286,6 +307,7 @@ as $$
     cm.lat,
     cm.fresher_openings,
     cm.fresher_role_count,
+    cm.experienced_count,
     cm.internship_count,
     cm.hackathon_count,
     cm.layoff_count

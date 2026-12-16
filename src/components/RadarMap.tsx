@@ -83,6 +83,7 @@ function buildGeoJson(
           hub: pin.hub,
           sector: pin.sector,
           fresherOpenings: pin.fresherOpenings,
+          totalOpenings: pin.fresherOpenings + pin.experiencedCount + pin.internshipCount,
           hasLayoff: hasLayoff ? 1 : 0,
           hasHackathon: pin.hackathonCount > 0 ? 1 : 0,
           isSelected: pin.id === selectedId ? 1 : 0,
@@ -317,7 +318,7 @@ export function RadarMap({
       map.getCanvas().style.cursor = 'pointer';
       const f = e.features?.[0];
       if (!f?.properties) return;
-      const openings = Number(f.properties.fresherOpenings || 0);
+      const openings = Number(f.properties.totalOpenings ?? f.properties.fresherOpenings ?? 0);
       setHoverInfo({
         x: e.point.x,
         y: e.point.y,

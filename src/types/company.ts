@@ -118,6 +118,7 @@ export interface CompanyPin {
   coordinates: [number, number]; // [lng, lat]
   fresherOpenings: number;
   fresherRoleCount: number;
+  experiencedCount: number;
   internshipCount: number;
   hackathonCount: number;
   layoffCount: number;

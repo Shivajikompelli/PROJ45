@@ -31,7 +31,7 @@ def run_pipeline(
     with_events: bool = False,
 ) -> dict[str, int]:
     logger = configure_logging()
-    selected = sources or ["ats", "workday", "amazon", "eightfold", "adzuna", "jsearch"]
+    selected = sources or ["ats", "workday", "amazon", "oracle_hcm", "adzuna", "jsearch"]
 
     raw_records: list[RawJobRecord] = []
     handler_counts: dict[str, int] = {}

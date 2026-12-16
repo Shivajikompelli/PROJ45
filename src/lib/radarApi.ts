@@ -42,6 +42,7 @@ interface RpcCompanyInBoundsRow {
   lat: number;
   fresher_openings: number;
   fresher_role_count: number;
+  experienced_count?: number;
   internship_count: number;
   hackathon_count: number;
   layoff_count: number;
@@ -111,6 +112,7 @@ function toPinSummary(company: CompanyRecord): CompanyPin {
     coordinates: company.coordinates,
     fresherOpenings: company.fresherRoles.reduce((sum, r) => sum + r.openings, 0),
     fresherRoleCount: company.fresherRoles.length,
+    experiencedCount: company.experiencedRoles?.length ?? 0,
     internshipCount: company.internships.length,
     hackathonCount: company.hackathons.length,
     layoffCount: company.layoffAlerts.length,
@@ -223,6 +225,7 @@ export async function fetchCompaniesInBounds(
       coordinates: [row.lng, row.lat],
       fresherOpenings: row.fresher_openings ?? 0,
       fresherRoleCount: row.fresher_role_count ?? 0,
+      experiencedCount: row.experienced_count ?? 0,
       internshipCount: row.internship_count ?? 0,
       hackathonCount: row.hackathon_count ?? 0,
       layoffCount: row.layoff_count ?? 0,
