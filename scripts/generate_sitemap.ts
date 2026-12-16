@@ -28,7 +28,8 @@ function extractCompanySlugs(): string[] {
     }
   }
 
-  // 2. Live synced companies from SQL exports (top 200 for fast crawl budget)
+  // 2. Live synced companies from SQL exports (top 1,000 for broad organic search reach)
+  const MAX_COMPANIES = 1000;
   const sqlSources = [
     path.join(root, 'supabase', 'live_hyderabad_sync.sql'),
     path.join(root, 'supabase', 'global_directory_sync.sql'),
@@ -40,9 +41,9 @@ function extractCompanySlugs(): string[] {
       /insert into public\.companies .*?values \('([a-z0-9-]+)'/g
     )) {
       slugs.add(m[1]);
-      if (slugs.size >= 250) break;
+      if (slugs.size >= MAX_COMPANIES) break;
     }
-    if (slugs.size >= 250) break;
+    if (slugs.size >= MAX_COMPANIES) break;
   }
 
   return Array.from(slugs).sort();
