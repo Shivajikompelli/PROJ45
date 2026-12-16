@@ -491,6 +491,20 @@ export function RadarMap({
             </button>
           ))}
         </div>
+
+        <div className="bento-surface pointer-events-auto hidden md:flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-[11px] font-semibold text-slate-500">
+          <a href="/jobs/hyderabad" className="hover:text-slate-900 transition-colors">
+            Directory
+          </a>
+          <span className="text-slate-300">·</span>
+          <a href="/privacy" className="hover:text-slate-900 transition-colors">
+            Privacy
+          </a>
+          <span className="text-slate-300">·</span>
+          <a href="/terms" className="hover:text-slate-900 transition-colors">
+            Terms
+          </a>
+        </div>
       </div>
 
       {/* Bottom-right Custom Map Controls */}

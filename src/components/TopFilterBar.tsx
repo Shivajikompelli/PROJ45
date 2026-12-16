@@ -285,7 +285,7 @@ export function TopFilterBar({
             id="open-auth-btn"
             type="button"
             onClick={onOpenAuthModal}
-            className="bento-surface pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-colors cursor-pointer"
+            className="pointer-events-auto flex items-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-md ring-1 ring-slate-900/10 hover:bg-blue-700 transition-colors cursor-pointer"
           >
             <LogIn className="h-3.5 w-3.5" />
             <span>Sign In</span>
