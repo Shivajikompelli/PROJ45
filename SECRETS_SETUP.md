@@ -24,9 +24,10 @@ Go to **https://github.com/Shivajikompelli/PROJ45/settings/secrets/actions** →
 | `ADZUNA_APP_ID` | https://developer.adzuna.com/ → Applications → Application ID | Recommended |
 | `ADZUNA_APP_KEY` | https://developer.adzuna.com/ → Applications → Application Key | Recommended |
 | `RAPIDAPI_KEY` | https://rapidapi.com/ → JSearch → `X-RapidAPI-Key` | Optional |
-| `OPENAI_API_KEY` | Any OpenAI-compatible API key (for LLM layoff extraction; falls back to regex if omitted) | Optional |
-| `OPENAI_BASE_URL` | Defaults to `https://api.openai.com/v1` (override for Groq / OpenRouter / Gemini OpenAI-compat) | Optional |
-| `OPENAI_MODEL` | Defaults to `gpt-4o-mini` | Optional |
+| `GEMINI_API_KEY` | Google AI Studio Gemini API key (primary LLM for layoff & hiring-freeze extraction) | Optional |
+| `GEMINI_MODEL` | Defaults to `gemini-2.5-flash` | Optional |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key (`nvapi-...`, fast fallback LLM via `integrate.api.nvidia.com/v1`) | Optional |
+| `NVIDIA_MODEL` | Defaults to `meta/llama-3.3-70b-instruct` (or any NVIDIA NIM model ID) | Optional |
 
 ---
 

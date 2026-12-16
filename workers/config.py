@@ -59,11 +59,13 @@ def get_supabase_client() -> Any:
 
 
 def get_llm_config() -> dict[str, str]:
-    """OpenAI-compatible LLM endpoint configuration for structured extraction."""
+    """Dual-provider LLM configuration: Gemini API (primary) + NVIDIA NIM (fast fallback)."""
     return {
-        "api_key": os.getenv("OPENAI_API_KEY", ""),
-        "base_url": os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
-        "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        "gemini_api_key": os.getenv("GEMINI_API_KEY", "").strip(),
+        "gemini_model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+        "nvidia_api_key": os.getenv("NVIDIA_API_KEY", "").strip(),
+        "nvidia_base_url": os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/"),
+        "nvidia_model": os.getenv("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct").strip() or "meta/llama-3.3-70b-instruct",
     }
 
 

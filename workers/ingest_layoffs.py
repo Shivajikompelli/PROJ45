@@ -192,15 +192,59 @@ def _heuristic_extract(company_name: str, headlines: list[NewsHeadline]) -> Layo
     )
 
 
+def _call_gemini_json(
+    api_key: str, model: str, system_prompt: str, user_prompt: str
+) -> dict[str, Any]:
+    """Call Google Gemini API with native JSON output mode."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(api_key)}"
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+        },
+    }
+    resp = _http_post_json(url, payload, {"Content-Type": "application/json"})
+    text = resp["candidates"][0]["content"]["parts"][0]["text"]
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    return json.loads(cleaned)
+
+
+def _call_nvidia_nim_json(
+    api_key: str, base_url: str, model: str, system_prompt: str, user_prompt: str
+) -> dict[str, Any]:
+    """Call NVIDIA NIM API (OpenAI-compatible chat completions endpoint)."""
+    payload = {
+        "model": model,
+        "temperature": 0.1,
+        "max_tokens": 512,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    resp = _http_post_json(f"{base_url}/chat/completions", payload, headers)
+    text = resp["choices"][0]["message"]["content"]
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    # Extract first JSON object if the model wrapped it in prose
+    match = re.search(r"\{[\s\S]*\}", cleaned)
+    return json.loads(match.group(0) if match else cleaned)
+
+
 def extract_layoff_with_llm(
     company_name: str, headlines: list[NewsHeadline]
 ) -> LayoffExtraction:
-    """Extract structured layoff counts/dates and stability_status via OpenAI-compatible LLM."""
+    """Extract structured layoff counts/dates and stability_status via Gemini (primary) or NVIDIA NIM (fallback)."""
     if not headlines:
         return _heuristic_extract(company_name, headlines)
 
     llm = get_llm_config()
-    if not llm["api_key"]:
+    if not llm["gemini_api_key"] and not llm["nvidia_api_key"]:
         return _heuristic_extract(company_name, headlines)
 
     headlines_text = "\n".join(
@@ -219,26 +263,31 @@ def extract_layoff_with_llm(
 
     user_prompt = f"Company: {company_name}\nRecent Google News RSS Headlines:\n{headlines_text}"
 
-    payload = {
-        "model": llm["model"],
-        "temperature": 0.1,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
+    parsed: Optional[dict[str, Any]] = None
+    if llm["gemini_api_key"]:
+        try:
+            parsed = _call_gemini_json(
+                llm["gemini_api_key"], llm["gemini_model"], system_prompt, user_prompt
+            )
+        except Exception:
+            parsed = None
 
-    headers = {
-        "Authorization": f"Bearer {llm['api_key']}",
-        "Content-Type": "application/json",
-    }
+    if parsed is None and llm["nvidia_api_key"]:
+        try:
+            parsed = _call_nvidia_nim_json(
+                llm["nvidia_api_key"],
+                llm["nvidia_base_url"],
+                llm["nvidia_model"],
+                system_prompt,
+                user_prompt,
+            )
+        except Exception:
+            parsed = None
+
+    if parsed is None:
+        return _heuristic_extract(company_name, headlines)
 
     try:
-        resp = _http_post_json(f"{llm['base_url']}/chat/completions", payload, headers)
-        content = resp["choices"][0]["message"]["content"]
-        parsed = json.loads(content)
-
         is_relevant = bool(parsed.get("is_relevant", False))
         signal_type = parsed.get("signal_type", "none")
         if signal_type not in ("layoff", "hiring_freeze", "none"):
