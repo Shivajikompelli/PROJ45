@@ -89,8 +89,23 @@ function buildDefaultProfile(user: User): UserProfile {
   };
 }
 
+function getInitialCityFromUrl(): CityKey {
+  try {
+    const param = new URLSearchParams(window.location.search).get('city');
+    if (param && CITY_VIEWPORTS.some((v) => v.key.toLowerCase() === param.toLowerCase())) {
+      return CITY_VIEWPORTS.find((v) => v.key.toLowerCase() === param.toLowerCase())!.key;
+    }
+  } catch {
+    // ignore
+  }
+  return 'Hyderabad';
+}
+
 export function App() {
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(() => ({
+    ...DEFAULT_FILTERS,
+    city: getInitialCityFromUrl(),
+  }));
   const [viewportTrigger, setViewportTrigger] = useState(0);
   const [hasBounds, setHasBounds] = useState(false);
   const [pins, setPins] = useState<CompanyPin[]>([]);
@@ -490,6 +505,26 @@ export function App() {
     let cancelled = false;
     fetchActiveTechEvents().then((evs) => {
       if (!cancelled) setTechEvents(evs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Support /?company=<id> deep links from /company/:companySlug SEO pages
+  useEffect(() => {
+    const companyParam = new URLSearchParams(window.location.search).get('company');
+    if (!companyParam) return;
+    let cancelled = false;
+    setSelectedPinId(companyParam);
+    setIsLoadingCompany(true);
+    fetchCompanyDetails(companyParam).then((res) => {
+      if (cancelled) return;
+      if (res.company) {
+        setSelectedCompany(res.company);
+        setFlyToTarget({ center: res.company.coordinates, zoom: 12.6, trigger: 1 });
+      }
+      setIsLoadingCompany(false);
     });
     return () => {
       cancelled = true;

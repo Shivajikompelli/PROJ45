@@ -1,0 +1,54 @@
+name: HireRadar 12-Hour Automated Production Sync
+
+on:
+  schedule:
+    # Run every 12 hours (UTC)
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync-radar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install worker dependencies
+        run: pip install -r workers/requirements.txt
+
+      - name: 1. Ingest Live ATS & Multi-Source Jobs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_API_KEY || secrets.ADZUNA_APP_KEY }}
+        run: python3 workers/ingest_ats.py
+
+      - name: 2. Ingest Live Global & India Hackathons & Events
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 workers/ingest_events.py --limit 120
+
+      - name: 3. Scan Google News for Layoffs & Hiring Freezes (Gemini + NVIDIA NIM)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+        run: python3 workers/ingest_layoffs.py
+
+      - name: 4. Run Stale-Job Mark-and-Sweep & Link/TTL Reaper
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 workers/reaper.py --max-link-checks 50

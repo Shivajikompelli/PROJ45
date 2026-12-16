@@ -411,6 +411,17 @@ export function OnboardingModal({
                     relevant interview prep, cloud certification &amp; EdTech partner discounts.
                   </span>
                 </label>
+                <p className="pt-1 text-[10px] text-slate-500">
+                  Manage consents or request export/deletion anytime. Read our{' '}
+                  <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline">
+                    Privacy Policy
+                  </a>{' '}
+                  &amp;{' '}
+                  <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline">
+                    Terms
+                  </a>
+                  .
+                </p>
               </div>
             </>
           )}

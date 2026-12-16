@@ -212,9 +212,15 @@ export function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
           </form>
 
           <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+            <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-400">
               <ShieldCheck className="h-3 w-3 text-emerald-600" />
-              DPDP &amp; GDPR compliant
+              <a href="/privacy" target="_blank" rel="noreferrer" className="hover:underline">
+                Privacy (DPDP)
+              </a>
+              <span>·</span>
+              <a href="/terms" target="_blank" rel="noreferrer" className="hover:underline">
+                Terms
+              </a>
             </span>
             <button
               type="button"

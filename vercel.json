@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!assets/|maplibre-gl-worker\\.mjs|sitemap\\.xml|robots\\.txt|favicon\\.ico).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
