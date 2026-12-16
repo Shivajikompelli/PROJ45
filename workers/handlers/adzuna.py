@@ -20,13 +20,16 @@ logger = logging.getLogger("hire_radar.handlers.adzuna")
 
 ADZUNA_BASE_URL = "https://api.adzuna.com/v1/api/jobs/in/search/{page}"
 DEFAULT_QUERIES = [
-    "software engineer",
-    "fresher developer",
+    "fresher software engineer",
+    "graduate engineer trainee",
+    "associate software engineer",
+    "junior developer fresher",
+    "walk in drive fresher",
     "internship",
-    "data analyst",
+    "software engineer",
+    "data analyst fresher",
     "mechanical electrical pharma",
-    "TCS Tata Consultancy",
-    "Wipro Infosys Cognizant",
+    "TCS Wipro Infosys Cognizant",
     "Accenture Deloitte Capgemini",
     "HCL Tech Mahindra",
 ]

@@ -25,9 +25,11 @@ LINKEDIN_GUEST_SEARCH_URL = (
 )
 
 DEFAULT_QUERIES = [
+    "fresher software engineer",
+    "graduate engineer trainee",
+    "associate software engineer",
+    "software engineer intern",
     "software engineer",
-    "fresher graduate trainee",
-    "internship",
 ]
 
 CLOSED_PHRASES = (
