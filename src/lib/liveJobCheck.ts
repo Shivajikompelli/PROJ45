@@ -2,6 +2,7 @@ import type { CompanyRecord, FresherRole, InternshipRole } from '../types/compan
 
 export interface LiveJobCheckResult {
   provider: 'greenhouse' | 'lever' | 'ashby' | 'none';
+  slug?: string;
   fresherRoles: FresherRole[];
   experiencedRoles: FresherRole[];
   internships: InternshipRole[];
@@ -151,6 +152,7 @@ async function tryGreenhouse(slug: string): Promise<LiveJobCheckResult | null> {
     );
     return {
       provider: 'greenhouse',
+      slug,
       ...bucketed,
       checkedAt: new Date().toLocaleTimeString(),
     };
@@ -183,6 +185,7 @@ async function tryLever(slug: string): Promise<LiveJobCheckResult | null> {
     );
     return {
       provider: 'lever',
+      slug,
       ...bucketed,
       checkedAt: new Date().toLocaleTimeString(),
     };
@@ -221,6 +224,7 @@ async function tryAshby(slug: string): Promise<LiveJobCheckResult | null> {
     );
     return {
       provider: 'ashby',
+      slug,
       ...bucketed,
       checkedAt: new Date().toLocaleTimeString(),
     };

@@ -6,7 +6,7 @@ import { PipelineAuditModal } from './components/PipelineAuditModal';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
-import { companyRecordToPin, searchGlobalCompanies } from './lib/globalDirectory';
+import { cacheGlobalCompany, companyRecordToPin, searchGlobalCompanies } from './lib/globalDirectory';
 import {
   createDebouncedBoundsFetcher,
   fetchActiveTechEvents,
@@ -192,7 +192,8 @@ export function App() {
     [globalLookupMap]
   );
 
-  // Selecting a company from Global Directory dropdown flies the map there & opens its drawer
+  // Selecting a company from Global Directory dropdown flies the map there, opens its drawer,
+  // and permanently caches it into Supabase via cache_global_company RPC
   const handleSelectGlobalCompany = useCallback((company: CompanyRecord) => {
     setGlobalLookupMap((prev) => ({ ...prev, [company.id]: company }));
     setSelectedPinId(company.id);
@@ -203,6 +204,14 @@ export function App() {
       zoom: 12.2,
       trigger: (prev?.trigger ?? 0) + 1,
     }));
+
+    cacheGlobalCompany(company).then((saved) => {
+      if (saved) {
+        setSelectedCompany((cur) =>
+          cur && cur.id === company.id ? { ...cur, directorySource: 'crowd_cached' } : cur
+        );
+      }
+    });
   }, []);
 
   // Fetch active global & city tech_events once on mount

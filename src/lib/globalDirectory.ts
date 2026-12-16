@@ -1,4 +1,5 @@
 import type { CompanyPin, CompanyRecord } from '../types/company';
+import { isSupabaseConfigured, supabase } from './supabase';
 
 interface WikidataSearchItem {
   id: string;
@@ -281,4 +282,47 @@ export function companyRecordToPin(company: CompanyRecord): CompanyPin {
     hackathonCount: company.hackathons.length,
     layoffCount: company.layoffAlerts.length,
   };
+}
+
+/**
+ * Permanently caches a live-discovered worldwide company (and any auto-detected
+ * ATS provider/slug) into Supabase via the SECURITY DEFINER `cache_global_company` RPC.
+ */
+export async function cacheGlobalCompany(
+  company: CompanyRecord,
+  atsOverride?: { provider?: string; slug?: string }
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase || !company.id.startsWith('global-')) {
+    return false;
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('cache_global_company', {
+      p_id: company.id,
+      p_name: company.name,
+      p_short_code: company.shortCode,
+      p_sector: company.sector,
+      p_industry: company.industry,
+      p_city: company.city,
+      p_hub: company.hub,
+      p_address: company.address,
+      p_lng: company.coordinates[0],
+      p_lat: company.coordinates[1],
+      p_headcount: company.headcountIndia,
+      p_website_url: company.websiteUrl ?? '',
+      p_careers_url: company.careersUrl,
+      p_country_code: company.countryCode ?? 'GL',
+      p_tagline: company.tagline,
+      p_ats_provider: atsOverride?.provider ?? null,
+      p_ats_slug: atsOverride?.slug ?? null,
+    });
+
+    if (error) {
+      console.warn('[HireRadar] cache_global_company RPC unavailable:', error.message);
+      return false;
+    }
+    return Boolean(data);
+  } catch {
+    return false;
+  }
 }

@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { cacheGlobalCompany } from '../lib/globalDirectory';
 import { checkLiveAtsJobs, type LiveJobCheckResult } from '../lib/liveJobCheck';
 import type { CompanyRecord } from '../types/company';
 import { formatSourceBadge } from './PipelineAuditModal';
@@ -74,6 +75,11 @@ export function CompanyDrawer({
         if (res.fresherRoles.length > 0) setActiveTab('fresher');
         else if (res.experiencedRoles.length > 0) setActiveTab('experienced');
         else if (res.internships.length > 0) setActiveTab('internships');
+
+        // Also persist auto-detected ATS provider/slug back into Supabase for global companies
+        if (res.provider !== 'none' && res.slug && company.id.startsWith('global-')) {
+          cacheGlobalCompany(company, { provider: res.provider, slug: res.slug });
+        }
       });
       return () => {
         cancelled = true;
@@ -202,6 +208,12 @@ export function CompanyDrawer({
                     >
                       {company.hiringMomentum}
                     </span>
+                    {company.directorySource === 'crowd_cached' && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                        <Globe className="h-2.5 w-2.5" />
+                        Saved to Global Map
+                      </span>
+                    )}
                   </div>
                   <h2 className="mt-1.5 text-lg font-extrabold tracking-tight text-slate-900 leading-snug">
                     {company.name}
