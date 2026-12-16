@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { AuthModal } from './components/auth/AuthModal';
 import { OnboardingModal } from './components/auth/OnboardingModal';
+import { ProfileDashboardModal } from './components/auth/ProfileDashboardModal';
 import { CompanyDrawer } from './components/company/CompanyDrawer';
 import { HackathonsPanel } from './components/events/HackathonsPanel';
 import { RadarMap } from './components/map/RadarMap';
@@ -80,6 +81,7 @@ export function App() {
   const [selectedCompany, setSelectedCompany] = useState<CompanyRecord | null>(null);
   const [isLoadingCompany, setIsLoadingCompany] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
+  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [drawerSponsorSlots, setDrawerSponsorSlots] = useState<SponsoredSlot[]>(
     FALLBACK_SPONSORED_SLOTS.filter((s) => s.slotLocation === 'company_drawer')
   );
@@ -413,7 +415,7 @@ export function App() {
         onResetFilters={() => setFilters((prev) => ({ ...DEFAULT_FILTERS, city: prev.city }))}
         onOpenAuditModal={() => setIsAuditOpen(true)}
         onOpenAuthModal={() => setIsAuthOpen(true)}
-        onOpenProfileModal={() => setIsProfileOpen(true)}
+        onOpenProfileModal={() => setIsDashboardOpen(true)}
         onSignOut={handleSignOut}
       />
 
@@ -471,12 +473,53 @@ export function App() {
       />
 
       {authUser && userProfile && (
-        <OnboardingModal
-          isOpen={isProfileOpen}
-          initialProfile={userProfile}
-          onSaved={(updated) => setUserProfile(updated)}
-          onClose={() => setIsProfileOpen(false)}
-        />
+        <>
+          <ProfileDashboardModal
+            isOpen={isDashboardOpen}
+            profile={userProfile}
+            savedCompanies={savedCompanies}
+            appliedJobs={appliedJobs}
+            onClose={() => setIsDashboardOpen(false)}
+            onEditProfile={() => {
+              setIsDashboardOpen(false);
+              setIsProfileOpen(true);
+            }}
+            onProfileUpdated={(updated) => setUserProfile(updated)}
+            onJumpToCompany={(companyId, coords) => {
+              setFlyToTarget((prev) => ({
+                center: coords,
+                zoom: 12.6,
+                trigger: (prev?.trigger ?? 0) + 1,
+              }));
+              void handleSelectPin({
+                id: companyId,
+                name: savedCompanies[companyId]?.name ?? companyId,
+                shortCode: savedCompanies[companyId]?.shortCode ?? 'CO',
+                sector: savedCompanies[companyId]?.sector ?? 'IT',
+                industry: savedCompanies[companyId]?.industry ?? '',
+                city: savedCompanies[companyId]?.city ?? '',
+                hub: savedCompanies[companyId]?.hub ?? '',
+                hiringMomentum: 'Selective',
+                coordinates: coords,
+                fresherOpenings: 0,
+                fresherRoleCount: 0,
+                experiencedCount: 0,
+                internshipCount: 0,
+                hackathonCount: 0,
+                layoffCount: 0,
+              });
+            }}
+            onUpdateJobStatus={handleTrackApplied}
+            onSignOut={handleSignOut}
+          />
+
+          <OnboardingModal
+            isOpen={isProfileOpen}
+            initialProfile={userProfile}
+            onSaved={(updated) => setUserProfile(updated)}
+            onClose={() => setIsProfileOpen(false)}
+          />
+        </>
       )}
     </main>
   );

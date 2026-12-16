@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Sparkles, X } from 'lucide-react';
 import { upsertUserProfile, type CareerStatus, type UserProfile } from '../../lib/authService';
 
@@ -65,6 +65,18 @@ export function OnboardingModal({
   });
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(1);
+      setErrorMsg(null);
+      setForm({
+        ...initialProfile,
+        careerStatus: initialProfile.careerStatus ?? 'student',
+        graduationYear: initialProfile.graduationYear ?? 2026,
+      });
+    }
+  }, [isOpen, initialProfile]);
 
   if (!isOpen) return null;
 
