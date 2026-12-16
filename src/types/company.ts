@@ -47,11 +47,19 @@ export interface InternshipRole {
 export interface HackathonEvent {
   id: string;
   name: string;
+  organizationName?: string;
+  eventType?: 'Hiring Hackathon' | 'Open Hackathon' | 'Campus Drive' | 'Tech Meetup' | string;
   prizePool: string;
   hiringTrack: boolean;
   deadline: string;
+  registrationDeadline?: string;
   format: 'Online + Onsite Finale' | 'Virtual' | 'Campus / Onsite';
-  status: 'Open' | 'Closing Soon' | 'Upcoming';
+  status: 'Open' | 'Closing Soon' | 'Upcoming' | 'Closed';
+  isOnline?: boolean;
+  hostCity?: string;
+  countryCode?: string;
+  themes?: string[];
+  sourceList?: string[];
   registerUrl: string;
 }
 
@@ -93,6 +101,7 @@ export interface FilterState {
   fresher: boolean;
   internship: boolean;
   hackathons: boolean;
+  globalOnline: boolean;
   layoffAlerts: boolean;
   searchQuery: string;
 }

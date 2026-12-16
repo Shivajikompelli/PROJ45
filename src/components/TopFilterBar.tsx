@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Briefcase,
   Database,
+  Globe,
   GraduationCap,
   Radar,
   RotateCcw,
@@ -21,11 +22,12 @@ interface TopFilterBarProps {
     fresher: number;
     internship: number;
     hackathons: number;
+    globalOnline: number;
     layoffAlerts: number;
   };
   onCitySelect: (city: CityKey) => void;
   onSectorChange: (sector: 'All' | Sector) => void;
-  onToggleSignal: (key: 'fresher' | 'internship' | 'hackathons' | 'layoffAlerts') => void;
+  onToggleSignal: (key: 'fresher' | 'internship' | 'hackathons' | 'globalOnline' | 'layoffAlerts') => void;
   onSearchChange: (value: string) => void;
   onResetFilters: () => void;
   onOpenAuditModal: () => void;
@@ -51,6 +53,7 @@ export function TopFilterBar({
     filters.fresher ||
     filters.internship ||
     filters.hackathons ||
+    filters.globalOnline ||
     filters.layoffAlerts ||
     filters.searchQuery.trim().length > 0;
 
@@ -239,6 +242,28 @@ export function TopFilterBar({
               }`}
             >
               {signalCounts.hackathons}
+            </span>
+          </button>
+
+          <button
+            id="toggle-global-online"
+            type="button"
+            onClick={() => onToggleSignal('globalOnline')}
+            aria-pressed={filters.globalOnline}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              filters.globalOnline
+                ? 'bg-indigo-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>Global Online</span>
+            <span
+              className={`font-mono-data text-[10px] ${
+                filters.globalOnline ? 'text-indigo-200' : 'text-slate-400'
+              }`}
+            >
+              {signalCounts.globalOnline}
             </span>
           </button>
 

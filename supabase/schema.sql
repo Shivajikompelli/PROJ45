@@ -165,17 +165,25 @@ on public.job_intakes
 for each row
 execute function public.sync_company_role_counts();
 
--- 5. Table: tech_events (Hackathons & Hiring Challenges)
+-- 5. Table: tech_events (Hackathons, Hiring Challenges & Tech Meetups)
 create table if not exists public.tech_events (
   id text primary key,
   company_id text references public.companies (id) on delete cascade,
   name text not null,
+  organization_name text not null default '',
+  event_type text not null default 'Open Hackathon', -- Hiring Hackathon | Open Hackathon | Campus Drive | Tech Meetup
   prize_pool text not null default '',
   hiring_track boolean not null default false,
   deadline text not null default '',
+  registration_deadline timestamptz,
   format text not null default 'Virtual',
   status text not null default 'Open', -- Open / Closing Soon / Upcoming
+  is_online boolean not null default false,
   host_city text,
+  country_code text not null default 'IN',
+  themes text[] not null default '{}',
+  fingerprint text,
+  source_list text[] not null default ARRAY['DEVPOST']::text[],
   location geography(Point, 4326),
   register_url text not null default '',
   source_url text,
@@ -183,12 +191,29 @@ create table if not exists public.tech_events (
   created_at timestamptz not null default now()
 );
 
+alter table public.tech_events
+  add column if not exists organization_name text not null default '',
+  add column if not exists event_type text not null default 'Open Hackathon',
+  add column if not exists registration_deadline timestamptz,
+  add column if not exists is_online boolean not null default false,
+  add column if not exists country_code text not null default 'IN',
+  add column if not exists themes text[] not null default '{}',
+  add column if not exists fingerprint text,
+  add column if not exists source_list text[] not null default ARRAY['DEVPOST']::text[];
+
+create unique index if not exists idx_tech_events_fingerprint
+  on public.tech_events (fingerprint)
+  where fingerprint is not null;
+
 create index if not exists idx_tech_events_company
   on public.tech_events (company_id)
   where is_active = true;
 
 create index if not exists idx_tech_events_location_gist
   on public.tech_events using gist (location);
+
+create index if not exists idx_tech_events_active_online
+  on public.tech_events (is_active, is_online, registration_deadline);
 
 -- 6. Table: layoff_events (Workforce Reduction & Risk Signals)
 create table if not exists public.layoff_events (

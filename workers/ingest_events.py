@@ -1,22 +1,40 @@
-"""Hackathon & Campus Drive Ingestion Worker for HireRadar.
+"""Multi-Source Global & Indian Tech Events Ingestion Worker (`workers/ingest_events.py`).
 
-Parses public RSS/Atom and JSON feeds for hackathons and campus drives,
-geocodes the host city (via curated Indian/global tech hub lookup + Nominatim
-OpenStreetMap fallback), and upserts records into `public.tech_events`.
+Pulls live hackathons, hiring challenges, and tech meetups from 5 public sources:
+  1. DEVPOST     — https://devpost.com/api/hackathons?status[]=upcoming&status[]=open
+  2. UNSTOP      — https://unstop.com/api/public/opportunity/search-result (hackathons & hiring-challenges)
+  3. HACKEREARTH — https://www.hackerearth.com/chrome-extension/events/ (college: false)
+  4. DEVFOLIO    — https://api.devfolio.co/api/search/hackathons (open hackathons)
+  5. LUMA        — JSON-LD Event blocks from city pages (Hyderabad, Bengaluru, Pune, Delhi, Mumbai, SF, London)
+
+Features:
+  - Classifies `event_type`: 'Hiring Hackathon' | 'Open Hackathon' | 'Campus Drive' | 'Tech Meetup'
+  - Tags `is_online`, resolves `host_city`, `country_code`, and PostGIS `location`
+  - Deduplicates cross-posted events via SHA-256(`normalized_title + YYYY-MM`), merging `source_list`
+  - Auto-expires events where `registration_deadline < NOW()` (`is_active = FALSE`)
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import re
+import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
-from dataclasses import dataclass
-from typing import Any, Optional
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal, Optional
+
+# Allow running directly as `python workers/ingest_events.py`
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from workers.config import (
     configure_logging,
@@ -25,278 +43,615 @@ from workers.config import (
     to_ewkt_point,
 )
 
-USER_AGENT = "HireRadarBot/1.0 (+https://github.com/Shivajikompelli/PROJ45)"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 HireRadarBot/1.0"
+)
 
-# Public hackathon / campus drive feeds (override via --feeds)
-DEFAULT_EVENT_FEEDS: list[dict[str, str]] = [
-    {
-        "name": "Devpost Open Hackathons",
-        "type": "json",
-        "url": "https://devpost.com/api/hackathons?status[]=open&order_by=recently-added",
-    },
-    {
-        "name": "Google News India Hackathons & Campus Drives",
-        "type": "rss",
-        "url": "https://news.google.com/rss/search?q=(hackathon+OR+%22campus+drive%22)+India+(Hyderabad+OR+Bengaluru+OR+Pune+OR+Chennai)&hl=en-IN&gl=IN&ceid=IN:en",
-    },
+EventType = Literal["Hiring Hackathon", "Open Hackathon", "Campus Drive", "Tech Meetup"]
+
+DEVPOST_URL = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open"
+UNSTOP_HACKATHONS_URL = (
+    "https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&oppstatus=open&per_page=25"
+)
+UNSTOP_HIRING_URL = (
+    "https://unstop.com/api/public/opportunity/search-result?opportunity=hiring-challenges&oppstatus=open&per_page=25"
+)
+HACKEREARTH_URL = "https://www.hackerearth.com/chrome-extension/events/"
+DEVFOLIO_SEARCH_URL = "https://api.devfolio.co/api/search/hackathons"
+
+LUMA_CITY_PAGES: list[tuple[str, str, str]] = [
+    ("Hyderabad", "IN", "https://lu.ma/hyderabad"),
+    ("Bengaluru", "IN", "https://lu.ma/bengaluru"),
+    ("Pune", "IN", "https://lu.ma/pune"),
+    ("Delhi", "IN", "https://lu.ma/delhi"),
+    ("Mumbai", "IN", "https://lu.ma/mumbai"),
+    ("San Francisco", "US", "https://lu.ma/sf"),
+    ("London", "GB", "https://lu.ma/london"),
 ]
 
-# Fast coordinate lookup for major Indian & global tech hubs (lat, lng)
-CITY_COORDINATES: dict[str, tuple[float, float]] = {
-    "hyderabad": (17.4400, 78.3800),
-    "hitec city": (17.4435, 78.3772),
-    "gachibowli": (17.4310, 78.3428),
-    "bengaluru": (12.9330, 77.6850),
-    "bangalore": (12.9330, 77.6850),
-    "pune": (18.5870, 73.7350),
-    "hinjewadi": (18.5913, 73.7389),
-    "chennai": (12.9850, 80.2450),
-    "gurugram": (28.4595, 77.0266),
-    "gurgaon": (28.4595, 77.0266),
-    "noida": (28.5355, 77.3910),
-    "new delhi": (28.6139, 77.2090),
-    "delhi": (28.6139, 77.2090),
-    "ncr": (28.5300, 77.1800),
-    "mumbai": (19.0760, 72.8777),
-    "kolkata": (22.5726, 88.3639),
-    "ahmedabad": (23.0225, 72.5714),
-    "kochi": (9.9312, 76.2673),
-    "jaipur": (26.9124, 75.7873),
-    "indore": (22.7196, 75.8577),
-    "coimbatore": (11.0168, 76.9558),
-    "chandigarh": (30.7333, 76.7794),
-    "san francisco": (37.7749, -122.4194),
-    "new york": (40.7128, -74.0060),
-    "london": (51.5072, -0.1276),
-    "singapore": (1.3521, 103.8198),
+# City -> (lat, lng, country_code)
+CITY_META: dict[str, tuple[float, float, str]] = {
+    "hyderabad": (17.4400, 78.3800, "IN"),
+    "hitec city": (17.4435, 78.3772, "IN"),
+    "gachibowli": (17.4310, 78.3428, "IN"),
+    "bengaluru": (12.9330, 77.6850, "IN"),
+    "bangalore": (12.9330, 77.6850, "IN"),
+    "pune": (18.5870, 73.7350, "IN"),
+    "chennai": (12.9850, 80.2450, "IN"),
+    "delhi": (28.6139, 77.2090, "IN"),
+    "new delhi": (28.6139, 77.2090, "IN"),
+    "gurugram": (28.4595, 77.0266, "IN"),
+    "gurgaon": (28.4595, 77.0266, "IN"),
+    "noida": (28.5355, 77.3910, "IN"),
+    "ncr": (28.5300, 77.1800, "IN"),
+    "mumbai": (19.0760, 72.8777, "IN"),
+    "kolkata": (22.5726, 88.3639, "IN"),
+    "ahmedabad": (23.0225, 72.5714, "IN"),
+    "kochi": (9.9312, 76.2673, "IN"),
+    "jaipur": (26.9124, 75.7873, "IN"),
+    "indore": (22.7196, 75.8577, "IN"),
+    "san francisco": (37.7749, -122.4194, "US"),
+    "new york": (40.7128, -74.0060, "US"),
+    "seattle": (47.6062, -122.3321, "US"),
+    "austin": (30.2672, -97.7431, "US"),
+    "london": (51.5072, -0.1276, "GB"),
+    "singapore": (1.3521, 103.8198, "SG"),
+    "dubai": (25.2048, 55.2708, "AE"),
+    "berlin": (52.5200, 13.4050, "DE"),
+    "toronto": (43.6532, -79.3832, "CA"),
 }
 
-HIRING_SIGNAL_RE = re.compile(
-    r"\b(hiring|ppi|ppo|campus\s+drive|placement|internship|interview|off[\s-]?campus|recruitment)\b",
+HIRING_RE = re.compile(
+    r"\b(hiring|ppi|ppo|placement|recruit|interview|job\s+offer|career\s+challenge|sde|software\s+engineer\s+challenge)\b",
     re.IGNORECASE,
 )
-PRIZE_RE = re.compile(r"((?:₹|INR|Rs\.?|\$)\s?[\d,]+(?:\s?(?:Lakh|Lakhs|K|M|Cr))?)", re.IGNORECASE)
+CAMPUS_RE = re.compile(
+    r"\b(campus\s+drive|off[\s-]?campus|college\s+drive|university\s+hiring|student\s+drive)\b",
+    re.IGNORECASE,
+)
+MEETUP_RE = re.compile(
+    r"\b(meetup|summit|conference|workshop|mixer|fireside|coffee\s+chat|networking|demo\s+day|community\s+night)\b",
+    re.IGNORECASE,
+)
 HTML_TAG_RE = re.compile(r"<[^>]+>")
+JSON_LD_RE = re.compile(
+    r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    re.DOTALL | re.IGNORECASE,
+)
+MONTH_YEAR_RE = re.compile(
+    r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+(\d{4})",
+    re.IGNORECASE,
+)
 
 
 @dataclass
 class ParsedEvent:
     id: str
+    fingerprint: str
     name: str
+    organization_name: str
+    event_type: EventType
     prize_pool: str
     hiring_track: bool
     deadline: str
+    registration_deadline: Optional[str]  # ISO-8601 timestamptz
     format: str
     status: str
+    is_online: bool
     host_city: str
+    country_code: str
+    themes: list[str]
     lat: Optional[float]
     lng: Optional[float]
     register_url: str
     source_url: str
+    source_list: list[str] = field(default_factory=list)
+    is_active: bool = True
 
 
-def _http_get_text(url: str, timeout: float = 20.0) -> str:
-    try:
-        import httpx
+def _http_get(url: str, timeout: float = 15.0, headers: Optional[dict[str, str]] = None) -> str:
+    hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json,text/html,*/*"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
 
-        with httpx.Client(
-            timeout=timeout,
-            follow_redirects=True,
-            headers={"User-Agent": USER_AGENT},
-        ) as client:
-            resp = client.get(url)
-            resp.raise_for_status()
-            return resp.text
-    except ImportError:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="replace")
+
+def _http_post_json(url: str, payload: dict[str, Any], timeout: float = 15.0) -> Any:
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 def _strip_html(text: str) -> str:
-    return re.sub(r"\s+", " ", HTML_TAG_RE.sub(" ", text or "")).strip()
+    return re.sub(r"\s+", " ", html.unescape(HTML_TAG_RE.sub(" ", text or ""))).strip()
 
 
-def infer_city_from_text(text: str, explicit_location: str = "") -> str:
-    candidate = (explicit_location or "").strip()
-    if candidate and candidate.lower() not in ("online", "virtual", "remote", "global", "tbd"):
-        return candidate
+def _parse_iso_deadline(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    # Try ISO 8601 first
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    # Try Devpost date ranges like "Nov 01 - Dec 28, 2026" or "Jan 15, 2027"
+    matches = list(MONTH_YEAR_RE.finditer(s))
+    if matches:
+        last = matches[-1].group(0).replace(",", "")
+        for fmt in ("%b %d %Y", "%B %d %Y"):
+            try:
+                return datetime.strptime(last, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+    return None
 
-    lowered = text.lower()
-    for city_key in CITY_COORDINATES:
-        if re.search(rf"\b{re.escape(city_key)}\b", lowered):
-            return city_key.title()
 
-    return "Online"
+def classify_event_type(title: str, desc: str = "", source_hint: str = "") -> tuple[EventType, bool]:
+    blob = f"{title} {desc} {source_hint}"
+    if CAMPUS_RE.search(blob):
+        return "Campus Drive", True
+    if HIRING_RE.search(blob) or source_hint == "hiring":
+        return "Hiring Hackathon", True
+    if source_hint == "meetup" or (MEETUP_RE.search(blob) and "hackathon" not in blob.lower()):
+        return "Tech Meetup", False
+    return "Open Hackathon", False
+
+
+def compute_event_fingerprint(title: str, deadline_dt: Optional[datetime]) -> str:
+    norm_title = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    ym = deadline_dt.strftime("%Y-%m") if deadline_dt else datetime.now(timezone.utc).strftime("%Y-%m")
+    return hashlib.sha256(f"{norm_title}|{ym}".encode("utf-8")).hexdigest()
 
 
 class CityGeocoder:
-    """Geocodes host cities via curated hub coordinates with Nominatim OSM fallback."""
+    """Geocodes host cities via curated hub metadata with optional Nominatim OSM fallback."""
 
-    def __init__(self, enable_remote_fallback: bool = True) -> None:
-        self._cache: dict[str, Optional[tuple[float, float]]] = {}
+    def __init__(self, enable_remote_fallback: bool = False) -> None:
+        self._cache: dict[str, Optional[tuple[float, float, str]]] = {}
         self._enable_remote = enable_remote_fallback
         self._last_remote_ts = 0.0
 
-    def geocode(self, city: str) -> Optional[tuple[float, float]]:
-        normalized = (city or "").strip().lower()
-        if not normalized or normalized in ("online", "virtual", "remote", "global"):
-            return None
+    def resolve(self, city_text: str, default_country: str = "IN") -> tuple[str, str, Optional[float], Optional[float]]:
+        raw = (city_text or "").strip()
+        lowered = raw.lower()
+        if not lowered or lowered in ("online", "virtual", "remote", "global", "anywhere", "worldwide"):
+            # Use Hyderabad/India HQ fallback for India-scoped online events, or Global HQ
+            if default_country == "IN":
+                return "Global Online", "IN", 17.4400, 78.3800
+            return "Global Online", "GLOBAL", 37.7749, -122.4194
 
-        if normalized in self._cache:
-            return self._cache[normalized]
+        if lowered in self._cache:
+            cached = self._cache[lowered]
+            if cached:
+                return raw.title(), cached[2], cached[0], cached[1]
+            return raw.title(), default_country, None, None
 
-        # 1. Exact or substring match against curated hub dictionary
-        for key, coords in CITY_COORDINATES.items():
-            if key == normalized or key in normalized:
-                self._cache[normalized] = coords
-                return coords
+        for key, (lat, lng, cc) in CITY_META.items():
+            if key == lowered or re.search(rf"\b{re.escape(key)}\b", lowered):
+                self._cache[lowered] = (lat, lng, cc)
+                return key.title(), cc, lat, lng
 
-        # 2. Nominatim OpenStreetMap fallback (rate-limited to 1 req/sec)
-        if not self._enable_remote:
-            return None
+        if self._enable_remote:
+            elapsed = time.monotonic() - self._last_remote_ts
+            if elapsed < 1.05:
+                time.sleep(1.05 - elapsed)
+            try:
+                self._last_remote_ts = time.monotonic()
+                q = urllib.parse.urlencode({"q": raw, "format": "json", "limit": 1})
+                payload = json.loads(_http_get(f"https://nominatim.openstreetmap.org/search?{q}", timeout=8.0))
+                if isinstance(payload, list) and payload:
+                    lat, lng = float(payload[0]["lat"]), float(payload[0]["lon"])
+                    self._cache[lowered] = (lat, lng, default_country)
+                    return raw.title(), default_country, lat, lng
+            except Exception:
+                pass
 
-        elapsed = time.monotonic() - self._last_remote_ts
-        if elapsed < 1.05:
-            time.sleep(1.05 - elapsed)
-
-        query = urllib.parse.urlencode({"q": city, "format": "json", "limit": 1})
-        url = f"https://nominatim.openstreetmap.org/search?{query}"
-        try:
-            self._last_remote_ts = time.monotonic()
-            raw = _http_get_text(url, timeout=10.0)
-            payload = json.loads(raw)
-            if isinstance(payload, list) and payload:
-                coords = (float(payload[0]["lat"]), float(payload[0]["lon"]))
-                self._cache[normalized] = coords
-                return coords
-        except Exception:
-            pass
-
-        self._cache[normalized] = None
-        return None
+        self._cache[lowered] = None
+        return raw.title(), default_country, None, None
 
 
-def parse_json_event_feed(raw_text: str, source_url: str, geocoder: CityGeocoder) -> list[ParsedEvent]:
-    payload = json.loads(raw_text)
-    items = (
-        payload.get("hackathons")
-        or payload.get("events")
-        or payload.get("items")
-        or (payload if isinstance(payload, list) else [])
+def _build_event(
+    *,
+    source: str,
+    name: str,
+    organization_name: str,
+    prize_pool: str,
+    deadline_str: str,
+    deadline_dt: Optional[datetime],
+    location_text: str,
+    is_online: bool,
+    themes: list[str],
+    register_url: str,
+    source_url: str,
+    geocoder: CityGeocoder,
+    source_hint: str = "",
+    default_country: str = "GLOBAL",
+) -> ParsedEvent:
+    event_type, hiring_track = classify_event_type(name, f"{organization_name} {' '.join(themes)}", source_hint)
+    host_city, country_code, lat, lng = geocoder.resolve(
+        "Online" if is_online else location_text, default_country=default_country
     )
+    if not is_online and host_city == "Global Online":
+        is_online = True
+
+    fp = compute_event_fingerprint(name, deadline_dt)
+    now = datetime.now(timezone.utc)
+    is_active = True
+    status = "Open"
+    if deadline_dt is not None:
+        if deadline_dt < now:
+            is_active = False
+            status = "Closed"
+        elif (deadline_dt - now).days <= 5:
+            status = "Closing Soon"
+
+    return ParsedEvent(
+        id=f"ev-{fp[:16]}",
+        fingerprint=fp,
+        name=name[:180],
+        organization_name=organization_name[:120] or source.title(),
+        event_type=event_type,
+        prize_pool=prize_pool or ("Direct Hiring Track" if hiring_track else "Prizes & Swag"),
+        hiring_track=hiring_track,
+        deadline=deadline_str[:64] or (deadline_dt.strftime("%d %b %Y") if deadline_dt else "Open Now"),
+        registration_deadline=deadline_dt.isoformat() if deadline_dt else None,
+        format="Virtual" if is_online else "Campus / Onsite",
+        status=status,
+        is_online=is_online,
+        host_city=host_city,
+        country_code=country_code,
+        themes=themes[:6],
+        lat=lat,
+        lng=lng,
+        register_url=register_url or source_url,
+        source_url=source_url,
+        source_list=[source],
+        is_active=is_active,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. Devpost Global
+# ---------------------------------------------------------------------------
+def fetch_devpost_events(geocoder: CityGeocoder) -> list[ParsedEvent]:
+    payload = json.loads(_http_get(DEVPOST_URL))
+    items = payload.get("hackathons") or []
+    events: list[ParsedEvent] = []
+
+    for item in items:
+        title = _strip_html(str(item.get("title") or ""))
+        if not title:
+            continue
+        org = _strip_html(str(item.get("organization_name") or "Devpost"))
+        dates = _strip_html(str(item.get("submission_period_dates") or ""))
+        deadline_dt = _parse_iso_deadline(dates)
+        prize = _strip_html(str(item.get("prize_amount") or ""))
+        raw_loc = item.get("displayed_location")
+        loc_str = _strip_html(str(raw_loc.get("location") if isinstance(raw_loc, dict) else raw_loc or "Online"))
+        is_online = "online" in loc_str.lower() or not loc_str
+        themes = [
+            _strip_html(str(t.get("name") if isinstance(t, dict) else t))
+            for t in (item.get("themes") or [])
+            if t
+        ]
+        url = str(item.get("url") or DEVPOST_URL)
+
+        events.append(
+            _build_event(
+                source="DEVPOST",
+                name=title,
+                organization_name=org,
+                prize_pool=prize,
+                deadline_str=dates,
+                deadline_dt=deadline_dt,
+                location_text=loc_str,
+                is_online=is_online,
+                themes=themes,
+                register_url=url,
+                source_url=DEVPOST_URL,
+                geocoder=geocoder,
+                default_country="GLOBAL",
+            )
+        )
+    return events
+
+
+# ---------------------------------------------------------------------------
+# 2. Unstop India (Hackathons & Hiring Challenges)
+# ---------------------------------------------------------------------------
+def fetch_unstop_events(geocoder: CityGeocoder) -> list[ParsedEvent]:
+    events: list[ParsedEvent] = []
+    endpoints = [
+        (UNSTOP_HACKATHONS_URL, "hackathon"),
+        (UNSTOP_HIRING_URL, "hiring"),
+    ]
+    for url, hint in endpoints:
+        try:
+            payload = json.loads(_http_get(url))
+        except Exception:
+            continue
+
+        data_node = payload.get("data") or {}
+        items = data_node.get("data") if isinstance(data_node, dict) else []
+        if not isinstance(items, list):
+            continue
+
+        for item in items:
+            title = _strip_html(str(item.get("title") or ""))
+            if not title:
+                continue
+            org = _strip_html(str(((item.get("organisation") or {}).get("name")) or "Unstop"))
+            reg = item.get("regnRequirements") or {}
+            deadline_raw = reg.get("end_regn_dt") or item.get("end_date")
+            deadline_dt = _parse_iso_deadline(deadline_raw)
+            region = str(item.get("region") or "online").lower()
+            is_online = region == "online"
+
+            # Extract city from jobDetail or filters if offline
+            loc_str = "Online" if is_online else "India"
+            job_detail = item.get("jobDetail") or {}
+            if isinstance(job_detail, dict) and job_detail.get("locations"):
+                locs = job_detail.get("locations")
+                if isinstance(locs, list) and locs:
+                    loc_str = str(locs[0])
+
+            prizes = item.get("prizes") or []
+            prize_str = ""
+            if isinstance(prizes, list) and prizes:
+                cash = sum(float(p.get("cash") or 0) for p in prizes if isinstance(p, dict))
+                if cash > 0:
+                    prize_str = f"₹{int(cash):,}"
+            if not prize_str:
+                prize_str = "Hiring Challenge + PPI" if hint == "hiring" else "Prizes & Certificates"
+
+            pub_url = str(item.get("public_url") or "")
+            full_url = f"https://unstop.com/{pub_url.lstrip('/')}" if pub_url else "https://unstop.com"
+            themes = [
+                str(f.get("name"))
+                for f in (item.get("filters") or [])
+                if isinstance(f, dict) and f.get("name")
+            ]
+
+            events.append(
+                _build_event(
+                    source="UNSTOP",
+                    name=title,
+                    organization_name=org,
+                    prize_pool=prize_str,
+                    deadline_str=deadline_dt.strftime("%d %b %Y") if deadline_dt else "Open Now",
+                    deadline_dt=deadline_dt,
+                    location_text=loc_str,
+                    is_online=is_online,
+                    themes=themes,
+                    register_url=full_url,
+                    source_url=url,
+                    geocoder=geocoder,
+                    source_hint=hint,
+                    default_country="IN",
+                )
+            )
+    return events
+
+
+# ---------------------------------------------------------------------------
+# 3. HackerEarth Hiring Challenges & Hackathons
+# ---------------------------------------------------------------------------
+def fetch_hackerearth_events(geocoder: CityGeocoder) -> list[ParsedEvent]:
+    payload = json.loads(_http_get(HACKEREARTH_URL))
+    items = payload.get("response") or []
     events: list[ParsedEvent] = []
 
     for item in items:
         if not isinstance(item, dict):
             continue
-        name = str(item.get("title") or item.get("name") or "").strip()
-        if not name:
+        if item.get("college") is True:
+            continue
+        status_raw = str(item.get("status") or "").upper()
+        if status_raw not in ("ONGOING", "UPCOMING", ""):
             continue
 
-        raw_loc = item.get("displayed_location")
-        if isinstance(raw_loc, dict):
-            explicit_loc = str(raw_loc.get("location") or "")
-        else:
-            explicit_loc = str(raw_loc or item.get("city") or item.get("location") or "")
-
-        desc = _strip_html(str(item.get("description") or item.get("themes") or ""))
-        host_city = infer_city_from_text(f"{name} {desc}", explicit_loc)
-        coords = geocoder.geocode(host_city)
-
-        prize_raw = _strip_html(str(item.get("prize_amount") or item.get("prize_pool") or ""))
-        if not prize_raw:
-            prize_match = PRIZE_RE.search(f"{name} {desc}")
-            prize_raw = prize_match.group(1) if prize_match else "Prizes & Swag"
-
-        deadline = str(
-            item.get("submission_period_dates")
-            or item.get("deadline")
-            or item.get("end_date")
-            or "Open Now"
-        )
-        register_url = str(item.get("url") or item.get("register_url") or source_url)
-        is_online = host_city.lower() in ("online", "virtual", "remote")
-        event_format = "Virtual" if is_online else "Online + Onsite Finale"
-        hiring_track = bool(item.get("hiring_track") or HIRING_SIGNAL_RE.search(f"{name} {desc}"))
-
-        event_hash = hashlib.sha1(f"{name}:{register_url}".encode()).hexdigest()[:10]
-        events.append(
-            ParsedEvent(
-                id=f"ev-{slugify(name)[:36]}-{event_hash}",
-                name=name,
-                prize_pool=prize_raw,
-                hiring_track=hiring_track,
-                deadline=deadline[:64],
-                format=event_format,
-                status="Open",
-                host_city=host_city,
-                lat=coords[0] if coords else None,
-                lng=coords[1] if coords else None,
-                register_url=register_url,
-                source_url=source_url,
-            )
-        )
-
-    return events
-
-
-def parse_rss_event_feed(raw_text: str, source_url: str, geocoder: CityGeocoder) -> list[ParsedEvent]:
-    root = ET.fromstring(raw_text)
-    items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
-    events: list[ParsedEvent] = []
-
-    for item in items:
-        title = (
-            item.findtext("title")
-            or item.findtext("{http://www.w3.org/2005/Atom}title")
-            or ""
-        ).strip()
+        title = _strip_html(str(item.get("title") or ""))
         if not title:
             continue
+        ctype = str(item.get("challenge_type") or "").lower()
+        hint = "hiring" if "hiring" in ctype or "hiring" in title.lower() else "hackathon"
+        deadline_dt = _parse_iso_deadline(item.get("end_utc_tz") or item.get("end_timestamp"))
+        url = str(item.get("url") or "https://www.hackerearth.com/challenges/")
 
-        link = (item.findtext("link") or "").strip()
-        if not link:
-            atom_link = item.find("{http://www.w3.org/2005/Atom}link")
-            if atom_link is not None:
-                link = atom_link.attrib.get("href", "").strip()
-
-        desc = _strip_html(
-            item.findtext("description")
-            or item.findtext("{http://www.w3.org/2005/Atom}summary")
-            or ""
-        )
-        pub_date = (
-            item.findtext("pubDate")
-            or item.findtext("{http://www.w3.org/2005/Atom}updated")
-            or "Upcoming"
-        ).strip()
-
-        combined = f"{title} {desc}"
-        host_city = infer_city_from_text(combined)
-        coords = geocoder.geocode(host_city)
-        prize_match = PRIZE_RE.search(combined)
-        hiring_track = bool(HIRING_SIGNAL_RE.search(combined))
-
-        event_hash = hashlib.sha1(f"{title}:{link}".encode()).hexdigest()[:10]
         events.append(
-            ParsedEvent(
-                id=f"ev-{slugify(title)[:36]}-{event_hash}",
-                name=title[:180],
-                prize_pool=prize_match.group(1) if prize_match else "Hackathon / Campus Track",
-                hiring_track=hiring_track,
-                deadline=pub_date[:32],
-                format="Virtual" if host_city == "Online" else "Campus / Onsite",
-                status="Open",
-                host_city=host_city,
-                lat=coords[0] if coords else None,
-                lng=coords[1] if coords else None,
-                register_url=link or source_url,
-                source_url=source_url,
+            _build_event(
+                source="HACKEREARTH",
+                name=title,
+                organization_name="HackerEarth",
+                prize_pool="Hiring Track / Prizes" if hint == "hiring" else "Cash Prizes & Swag",
+                deadline_str=deadline_dt.strftime("%d %b %Y") if deadline_dt else "Live",
+                deadline_dt=deadline_dt,
+                location_text="Online",
+                is_online=True,
+                themes=[ctype.title()] if ctype else ["Coding"],
+                register_url=url,
+                source_url=HACKEREARTH_URL,
+                geocoder=geocoder,
+                source_hint=hint,
+                default_country="IN",
             )
         )
-
     return events
+
+
+# ---------------------------------------------------------------------------
+# 4. Devfolio Active Hackathons
+# ---------------------------------------------------------------------------
+def fetch_devfolio_events(geocoder: CityGeocoder) -> list[ParsedEvent]:
+    events: list[ParsedEvent] = []
+    try:
+        payload = _http_post_json(
+            DEVFOLIO_SEARCH_URL,
+            {"type": "application_open", "from": 0, "size": 20},
+        )
+        hits = ((payload.get("hits") or {}).get("hits")) or []
+        for hit in hits:
+            src = hit.get("_source") or {}
+            title = _strip_html(str(src.get("name") or ""))
+            if not title:
+                continue
+            slug = str(src.get("slug") or "")
+            url = f"https://{slug}.devfolio.co" if slug else "https://devfolio.co/hackathons"
+            is_online = bool(src.get("is_online", True))
+            loc = str(src.get("city") or src.get("location") or ("Online" if is_online else "India"))
+            deadline_dt = _parse_iso_deadline(src.get("ends_at") or src.get("apply_ends_at"))
+            themes = [str(t.get("name")) for t in (src.get("themes") or []) if isinstance(t, dict) and t.get("name")]
+
+            events.append(
+                _build_event(
+                    source="DEVFOLIO",
+                    name=title,
+                    organization_name=str(src.get("tagline") or "Devfolio")[:80],
+                    prize_pool="Devfolio Hackathon Prizes",
+                    deadline_str=deadline_dt.strftime("%d %b %Y") if deadline_dt else "Open Now",
+                    deadline_dt=deadline_dt,
+                    location_text=loc,
+                    is_online=is_online,
+                    themes=themes,
+                    register_url=url,
+                    source_url=DEVFOLIO_SEARCH_URL,
+                    geocoder=geocoder,
+                    default_country="IN",
+                )
+            )
+    except Exception:
+        pass
+    return events
+
+
+# ---------------------------------------------------------------------------
+# 5. Luma City Events (JSON-LD Event parser across 7 global & Indian cities)
+# ---------------------------------------------------------------------------
+def _extract_jsonld_events(raw_html: str) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for block in JSON_LD_RE.findall(raw_html):
+        try:
+            parsed = json.loads(block.strip())
+        except Exception:
+            continue
+        nodes = parsed if isinstance(parsed, list) else [parsed]
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            ntype = node.get("@type")
+            if ntype == "Event":
+                found.append(node)
+            elif ntype == "ItemList" and isinstance(node.get("itemListElement"), list):
+                for el in node["itemListElement"]:
+                    item = el.get("item") if isinstance(el, dict) else None
+                    if isinstance(item, dict) and item.get("@type") == "Event":
+                        found.append(item)
+            elif isinstance(node.get("@graph"), list):
+                for g in node["@graph"]:
+                    if isinstance(g, dict) and g.get("@type") == "Event":
+                        found.append(g)
+    return found
+
+
+def fetch_luma_city_events(geocoder: CityGeocoder) -> list[ParsedEvent]:
+    events: list[ParsedEvent] = []
+    for city_name, country_code, page_url in LUMA_CITY_PAGES:
+        try:
+            raw_html = _http_get(page_url, timeout=12.0)
+        except Exception:
+            continue
+
+        ld_events = _extract_jsonld_events(raw_html)
+        for ev in ld_events[:10]:
+            title = _strip_html(str(ev.get("name") or ""))
+            if not title:
+                continue
+            org_node = ev.get("organizer")
+            if isinstance(org_node, list) and org_node:
+                org_node = org_node[0]
+            org = _strip_html(str(org_node.get("name") if isinstance(org_node, dict) else org_node or "Luma"))
+            start_dt = _parse_iso_deadline(ev.get("endDate") or ev.get("startDate"))
+            att_mode = str(ev.get("eventAttendanceMode") or "").lower()
+            is_online = "online" in att_mode
+            url = str(ev.get("url") or page_url)
+
+            events.append(
+                _build_event(
+                    source="LUMA",
+                    name=title,
+                    organization_name=org,
+                    prize_pool="Community Meetup / Networking",
+                    deadline_str=start_dt.strftime("%d %b %Y") if start_dt else "Upcoming",
+                    deadline_dt=start_dt,
+                    location_text=city_name,
+                    is_online=is_online,
+                    themes=["Tech Meetup", city_name],
+                    register_url=url,
+                    source_url=page_url,
+                    geocoder=geocoder,
+                    source_hint="meetup",
+                    default_country=country_code,
+                )
+            )
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Deduplication, Auto-Expiry & Persistence
+# ---------------------------------------------------------------------------
+def deduplicate_events(events: list[ParsedEvent]) -> tuple[list[ParsedEvent], int]:
+    by_fp: dict[str, ParsedEvent] = {}
+    merged_count = 0
+
+    for ev in events:
+        existing = by_fp.get(ev.fingerprint)
+        if existing is not None:
+            merged_count += 1
+            for src in ev.source_list:
+                if src not in existing.source_list:
+                    existing.source_list.append(src)
+            if not existing.prize_pool and ev.prize_pool:
+                existing.prize_pool = ev.prize_pool
+            if ev.hiring_track:
+                existing.hiring_track = True
+                if existing.event_type == "Open Hackathon":
+                    existing.event_type = "Hiring Hackathon"
+            existing.themes = list(dict.fromkeys([*existing.themes, *ev.themes]))[:6]
+            continue
+        by_fp[ev.fingerprint] = ev
+
+    return list(by_fp.values()), merged_count
+
+
+def expire_past_events_in_supabase(client: Any) -> int:
+    if client is None:
+        return 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    res = (
+        client.table("tech_events")
+        .update({"is_active": False, "status": "Closed"})
+        .eq("is_active", True)
+        .lt("registration_deadline", now_iso)
+        .execute()
+    )
+    return len(res.data or [])
 
 
 def upsert_events_to_supabase(client: Any, events: list[ParsedEvent]) -> int:
@@ -306,73 +661,151 @@ def upsert_events_to_supabase(client: Any, events: list[ParsedEvent]) -> int:
             "id": ev.id,
             "company_id": None,
             "name": ev.name,
+            "organization_name": ev.organization_name,
+            "event_type": ev.event_type,
             "prize_pool": ev.prize_pool,
             "hiring_track": ev.hiring_track,
             "deadline": ev.deadline,
+            "registration_deadline": ev.registration_deadline,
             "format": ev.format,
             "status": ev.status,
+            "is_online": ev.is_online,
             "host_city": ev.host_city,
+            "country_code": ev.country_code,
+            "themes": ev.themes,
+            "fingerprint": ev.fingerprint,
+            "source_list": ev.source_list,
             "register_url": ev.register_url,
             "source_url": ev.source_url,
-            "is_active": True,
+            "is_active": ev.is_active,
         }
         if ev.lat is not None and ev.lng is not None:
             row["location"] = to_ewkt_point(ev.lng, ev.lat)
         rows.append(row)
 
     if rows:
-        client.table("tech_events").upsert(rows, on_conflict="id").execute()
+        for i in range(0, len(rows), 100):
+            client.table("tech_events").upsert(rows[i : i + 100], on_conflict="id").execute()
     return len(rows)
 
 
+def export_events_sql(events: list[ParsedEvent], output_path: Path) -> int:
+    esc = lambda v: "'" + str(v or "").replace("'", "''") + "'"
+    arr = lambda xs: "ARRAY[" + ", ".join(esc(x) for x in xs) + "]::text[]"
+    lines = [
+        "-- ============================================================================",
+        f"-- HireRadar — Live Multi-Source Tech Events Sync ({len(events)} events)",
+        "-- ============================================================================",
+        "begin;",
+        "update public.tech_events set is_active = false, status = 'Closed' where is_active = true and registration_deadline is not null and registration_deadline < now();",
+        "",
+    ]
+    for ev in events:
+        loc_sql = (
+            f"st_setsrid(st_makepoint({ev.lng}, {ev.lat}), 4326)::geography"
+            if ev.lat is not None and ev.lng is not None
+            else "null"
+        )
+        dl_sql = f"{esc(ev.registration_deadline)}::timestamptz" if ev.registration_deadline else "null"
+        lines.append(
+            f"insert into public.tech_events (id, company_id, name, organization_name, event_type, prize_pool, hiring_track, deadline, registration_deadline, format, status, is_online, host_city, country_code, themes, fingerprint, source_list, location, register_url, source_url, is_active) "
+            f"values ({esc(ev.id)}, null, {esc(ev.name)}, {esc(ev.organization_name)}, {esc(ev.event_type)}, {esc(ev.prize_pool)}, {'true' if ev.hiring_track else 'false'}, {esc(ev.deadline)}, {dl_sql}, {esc(ev.format)}, {esc(ev.status)}, {'true' if ev.is_online else 'false'}, {esc(ev.host_city)}, {esc(ev.country_code)}, {arr(ev.themes)}, {esc(ev.fingerprint)}, {arr(ev.source_list)}, {loc_sql}, {esc(ev.register_url)}, {esc(ev.source_url)}, {'true' if ev.is_active else 'false'}) "
+            f"on conflict (id) do update set status = excluded.status, is_active = excluded.is_active, source_list = excluded.source_list, prize_pool = excluded.prize_pool;"
+        )
+    lines.extend(["", "commit;", ""])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+    return len(events)
+
+
 def run(
-    feeds: Optional[list[dict[str, str]]] = None,
     dry_run: bool = False,
-    limit: int = 40,
+    limit: int = 120,
+    export_sql: Optional[Path] = None,
 ) -> list[ParsedEvent]:
-    logger = configure_logging()
-    feed_list = feeds or DEFAULT_EVENT_FEEDS
-    geocoder = CityGeocoder(enable_remote_fallback=True)
-    client = None if dry_run else get_supabase_client()
+    logger = configure_logging("WARNING")
+    geocoder = CityGeocoder(enable_remote_fallback=False)
 
-    if not dry_run and client is None:
-        logger.warning("Supabase credentials not configured; running in dry-run mode.")
+    fetchers = [
+        ("DEVPOST", fetch_devpost_events),
+        ("UNSTOP", fetch_unstop_events),
+        ("HACKEREARTH", fetch_hackerearth_events),
+        ("DEVFOLIO", fetch_devfolio_events),
+        ("LUMA", fetch_luma_city_events),
+    ]
 
-    collected: list[ParsedEvent] = []
+    raw_events: list[ParsedEvent] = []
+    counts_by_source: dict[str, tuple[str, int]] = {}
 
-    for feed in feed_list:
-        url = feed["url"]
-        feed_type = feed.get("type", "rss").lower()
+    for src_name, fn in fetchers:
         try:
-            raw = _http_get_text(url)
-            parsed = (
-                parse_json_event_feed(raw, url, geocoder)
-                if feed_type == "json"
-                else parse_rss_event_feed(raw, url, geocoder)
-            )
-            logger.info("Feed '%s' yielded %d events", feed.get("name", url), len(parsed))
-            collected.extend(parsed)
+            evs = fn(geocoder)
+            counts_by_source[src_name] = ("OK" if evs else "Empty/Blocked", len(evs))
+            raw_events.extend(evs)
         except Exception as exc:
-            logger.warning("Failed ingesting feed '%s': %s", feed.get("name", url), exc)
+            logger.warning("Event fetcher %s failed: %s", src_name, exc)
+            counts_by_source[src_name] = (f"Error ({type(exc).__name__})", 0)
 
-    # Deduplicate by id and cap
-    deduped = list({ev.id: ev for ev in collected}.values())[:limit]
+    deduped, merged_dups = deduplicate_events(raw_events)
+    active_events = [e for e in deduped if e.is_active][:limit]
+    expired_local = sum(1 for e in deduped if not e.is_active)
 
-    if client is not None and deduped:
-        upserted = upsert_events_to_supabase(client, deduped)
-        logger.info("Upserted %d events into public.tech_events", upserted)
-    else:
-        logger.info("Dry-run complete: %d parsed events ready for tech_events", len(deduped))
+    client = None if dry_run else get_supabase_client()
+    db_upserted = 0
+    db_expired = 0
+    mode_label = "DRY-RUN"
 
-    return deduped
+    if client is not None and not dry_run:
+        try:
+            db_expired = expire_past_events_in_supabase(client)
+            db_upserted = upsert_events_to_supabase(client, active_events)
+            mode_label = "SUPABASE LIVE"
+        except Exception as exc:
+            logger.warning("Supabase upsert skipped (%s); falling back to dry-run summary.", exc)
+            mode_label = "DRY-RUN (Supabase write unavailable)"
+
+    if export_sql is not None:
+        export_events_sql(active_events, export_sql)
+
+    print()
+    print(f"HireRadar Multi-Source Tech Events Ingestion | mode={mode_label}")
+    print("=" * 78)
+    print(f"{'Source':<15} | {'Status':<20} | {'Fetched':>8} | {'Active Ready':>12}")
+    print("-" * 78)
+    for src_name, _ in fetchers:
+        st, fetched = counts_by_source[src_name]
+        active_for_src = sum(1 for e in active_events if src_name in e.source_list)
+        print(f"{src_name:<15} | {st:<20} | {fetched:>8} | {active_for_src:>12}")
+    print("-" * 78)
+    print(
+        f"Total Raw: {len(raw_events)} | Unique Active: {len(active_events)} "
+        f"| Duplicates Merged: {merged_dups} | Auto-Expired: {expired_local + db_expired}"
+    )
+    if db_upserted:
+        print(f"Supabase Upserted: {db_upserted} rows into public.tech_events")
+    if export_sql:
+        print(f"Exported SQL: {export_sql} ({len(active_events)} events)")
+    print("=" * 78)
+
+    # Breakdown by event_type & online/in-person
+    online_cnt = sum(1 for e in active_events if e.is_online)
+    inperson_cnt = len(active_events) - online_cnt
+    by_type: dict[str, int] = {}
+    for e in active_events:
+        by_type[e.event_type] = by_type.get(e.event_type, 0) + 1
+    print(f"Online: {online_cnt} | In-Person: {inperson_cnt} | By Type: {by_type}")
+    print()
+
+    return active_events
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ingest hackathon & campus drive feeds into tech_events.")
-    parser.add_argument("--dry-run", action="store_true", help="Parse and geocode without writing to Supabase")
-    parser.add_argument("--limit", type=int, default=40, help="Maximum number of events to upsert")
+    parser = argparse.ArgumentParser(description="Ingest global & Indian hackathons, hiring challenges, and meetups.")
+    parser.add_argument("--dry-run", action="store_true", help="Fetch, classify, and deduplicate without writing to Supabase")
+    parser.add_argument("--limit", type=int, default=120, help="Maximum active events to keep (default: 120)")
+    parser.add_argument("--export-sql", type=Path, default=None, help="Optional path to write SQL sync file")
     args = parser.parse_args()
-    run(dry_run=args.dry_run, limit=args.limit)
+    run(dry_run=args.dry_run, limit=args.limit, export_sql=args.export_sql)
 
 
 if __name__ == "__main__":

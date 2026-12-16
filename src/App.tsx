@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { CompanyDrawer } from './components/CompanyDrawer';
+import { HackathonsPanel } from './components/HackathonsPanel';
 import { PipelineAuditModal } from './components/PipelineAuditModal';
 import { RadarMap } from './components/RadarMap';
 import { TopFilterBar } from './components/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
 import {
   createDebouncedBoundsFetcher,
+  fetchActiveTechEvents,
   fetchCompaniesInBounds,
   fetchCompanyDetails,
   MOVEEND_DEBOUNCE_MS,
@@ -17,6 +19,7 @@ import type {
   CompanyPin,
   CompanyRecord,
   FilterState,
+  HackathonEvent,
   MapBounds,
   Sector,
 } from './types/company';
@@ -27,6 +30,7 @@ const DEFAULT_FILTERS: FilterState = {
   fresher: false,
   internship: false,
   hackathons: false,
+  globalOnline: false,
   layoffAlerts: false,
   searchQuery: '',
 };
@@ -36,6 +40,7 @@ export function App() {
   const [viewportTrigger, setViewportTrigger] = useState(0);
   const [hasBounds, setHasBounds] = useState(false);
   const [pins, setPins] = useState<CompanyPin[]>([]);
+  const [techEvents, setTechEvents] = useState<HackathonEvent[]>([]);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [selectedCompany, setSelectedCompany] = useState<CompanyRecord | null>(null);
   const [isLoadingCompany, setIsLoadingCompany] = useState(false);
@@ -132,15 +137,27 @@ export function App() {
     }
   }, []);
 
-  // Live signal counts & total openings derived directly from current viewport pins
+  // Fetch active global & city tech_events once on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetchActiveTechEvents().then((evs) => {
+      if (!cancelled) setTechEvents(evs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Live signal counts & total openings derived directly from current viewport pins & live events
   const signalCounts = useMemo(
     () => ({
       fresher: pins.filter((p) => p.fresherRoleCount > 0).length,
       internship: pins.filter((p) => p.internshipCount > 0).length,
-      hackathons: pins.filter((p) => p.hackathonCount > 0).length,
+      hackathons: techEvents.length > 0 ? techEvents.length : pins.filter((p) => p.hackathonCount > 0).length,
+      globalOnline: techEvents.filter((e) => e.isOnline || e.format === 'Virtual').length,
       layoffAlerts: pins.filter((p) => p.layoffCount > 0).length,
     }),
-    [pins]
+    [pins, techEvents]
   );
 
   const totalOpenings = useMemo(
@@ -158,7 +175,7 @@ export function App() {
   }, []);
 
   const handleToggleSignal = useCallback(
-    (key: 'fresher' | 'internship' | 'hackathons' | 'layoffAlerts') => {
+    (key: 'fresher' | 'internship' | 'hackathons' | 'globalOnline' | 'layoffAlerts') => {
       setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
     },
     []
@@ -183,11 +200,14 @@ export function App() {
     return undefined;
   }, [filters.layoffAlerts, filters.hackathons, filters.internship, filters.fresher]);
 
+  const showHackathonsPanel = !selectedPinId && (filters.hackathons || filters.globalOnline);
+
   const hasActiveFilters =
     filters.sector !== 'All' ||
     filters.fresher ||
     filters.internship ||
     filters.hackathons ||
+    filters.globalOnline ||
     filters.layoffAlerts ||
     filters.searchQuery.trim().length > 0;
 
@@ -207,7 +227,7 @@ export function App() {
         filters={filters}
         visibleCount={pins.length}
         totalOpenings={totalOpenings}
-        isDrawerOpen={Boolean(selectedPinId)}
+        isDrawerOpen={Boolean(selectedPinId) || showHackathonsPanel}
         signalCounts={signalCounts}
         onCitySelect={handleCitySelect}
         onSectorChange={handleSectorChange}
@@ -217,7 +237,7 @@ export function App() {
         onOpenAuditModal={() => setIsAuditOpen(true)}
       />
 
-      {hasBounds && pins.length === 0 && hasActiveFilters && (
+      {hasBounds && pins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
         <div className="bento-surface fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 flex items-center gap-3 rounded-2xl px-4 py-3 text-xs font-medium text-slate-700">
           <span>No companies match the active filters in this map view.</span>
           <button
@@ -237,6 +257,18 @@ export function App() {
         preferredTab={preferredTab}
         onClose={() => handleSelectPin(null)}
       />
+
+      {showHackathonsPanel && (
+        <HackathonsPanel
+          events={techEvents}
+          globalOnlineOnly={filters.globalOnline}
+          cityLabel={activeViewport.label}
+          onToggleGlobalOnline={() => handleToggleSignal('globalOnline')}
+          onClose={() =>
+            setFilters((prev) => ({ ...prev, hackathons: false, globalOnline: false }))
+          }
+        />
+      )}
 
       <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
     </main>

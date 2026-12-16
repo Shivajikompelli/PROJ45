@@ -563,3 +563,70 @@ export async function fetchPipelineAuditStats(): Promise<PipelineAuditStats> {
     };
   }
 }
+
+/**
+ * Fetches active city-pinned & Global Online hackathons, hiring challenges, and
+ * tech meetups from `public.tech_events`, auto-filtering past deadlines.
+ */
+export async function fetchActiveTechEvents(): Promise<HackathonEvent[]> {
+  const fallbackEvents: HackathonEvent[] = SEED_COMPANIES.flatMap((c) =>
+    c.hackathons.map((h) => ({
+      ...h,
+      organizationName: c.name,
+      eventType: h.hiringTrack ? 'Hiring Hackathon' : 'Open Hackathon',
+      isOnline: h.format === 'Virtual',
+      hostCity: h.format === 'Virtual' ? 'Global Online' : c.city,
+      sourceList: ['OFFICIAL'],
+    }))
+  );
+
+  if (!isSupabaseConfigured || !supabase) {
+    return fallbackEvents;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('tech_events')
+      .select('*')
+      .eq('is_active', true)
+      .limit(150);
+
+    if (error || !data || data.length === 0) {
+      return fallbackEvents;
+    }
+
+    const now = Date.now();
+    const mapped: HackathonEvent[] = [];
+
+    for (const ev of data as Array<Record<string, unknown>>) {
+      const regDeadline = ev.registration_deadline ? String(ev.registration_deadline) : undefined;
+      if (regDeadline) {
+        const ms = Date.parse(regDeadline);
+        if (!Number.isNaN(ms) && ms < now) continue;
+      }
+
+      mapped.push({
+        id: String(ev.id),
+        name: String(ev.name || ''),
+        organizationName: ev.organization_name ? String(ev.organization_name) : undefined,
+        eventType: ev.event_type ? String(ev.event_type) : 'Open Hackathon',
+        prizePool: String(ev.prize_pool || 'Prizes & Swag'),
+        hiringTrack: Boolean(ev.hiring_track),
+        deadline: String(ev.deadline || 'Open Now'),
+        registrationDeadline: regDeadline,
+        format: (ev.format as HackathonEvent['format']) || 'Virtual',
+        status: (ev.status as HackathonEvent['status']) || 'Open',
+        isOnline: Boolean(ev.is_online ?? ev.format === 'Virtual'),
+        hostCity: ev.host_city ? String(ev.host_city) : undefined,
+        countryCode: ev.country_code ? String(ev.country_code) : undefined,
+        themes: Array.isArray(ev.themes) ? (ev.themes as string[]) : undefined,
+        sourceList: Array.isArray(ev.source_list) ? (ev.source_list as string[]) : undefined,
+        registerUrl: String(ev.register_url || ''),
+      });
+    }
+
+    return mapped.length > 0 ? mapped : fallbackEvents;
+  } catch {
+    return fallbackEvents;
+  }
+}
