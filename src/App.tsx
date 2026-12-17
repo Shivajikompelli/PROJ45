@@ -1,16 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { AuthModal } from './components/auth/AuthModal';
-import { OnboardingModal } from './components/auth/OnboardingModal';
-import { ProfileDashboardModal } from './components/auth/ProfileDashboardModal';
-import { CompanyDrawer } from './components/company/CompanyDrawer';
-import { HackathonsPanel } from './components/events/HackathonsPanel';
-import { RadarMap } from './components/map/RadarMap';
 import { TopFilterBar } from './components/map/TopFilterBar';
-import { PipelineAuditModal } from './components/monetization/PipelineAuditModal';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
 import { useAuthProfile } from './hooks/useAuthProfile';
 import { useGlobalSearch } from './hooks/useGlobalSearch';
+
+const RadarMap = lazy(() =>
+  import('./components/map/RadarMap').then((m) => ({ default: m.RadarMap }))
+);
+const CompanyDrawer = lazy(() =>
+  import('./components/company/CompanyDrawer').then((m) => ({ default: m.CompanyDrawer }))
+);
+const HackathonsPanel = lazy(() =>
+  import('./components/events/HackathonsPanel').then((m) => ({ default: m.HackathonsPanel }))
+);
+const PipelineAuditModal = lazy(() =>
+  import('./components/monetization/PipelineAuditModal').then((m) => ({
+    default: m.PipelineAuditModal,
+  }))
+);
+const AuthModal = lazy(() =>
+  import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const OnboardingModal = lazy(() =>
+  import('./components/auth/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+);
+const ProfileDashboardModal = lazy(() =>
+  import('./components/auth/ProfileDashboardModal').then((m) => ({
+    default: m.ProfileDashboardModal,
+  }))
+);
 import {
   FALLBACK_SPONSORED_SLOTS,
   fetchSponsoredSlots,
@@ -383,16 +402,24 @@ export function App() {
 
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-slate-100">
-      <RadarMap
-        pins={visiblePins}
-        selectedCompanyId={selectedPinId}
-        activeViewport={activeViewport}
-        viewportTrigger={viewportTrigger}
-        flyToTarget={flyToTarget}
-        highlightLayoffs={filters.layoffAlerts}
-        onSelectPin={handleSelectPin}
-        onBoundsChange={handleBoundsChange}
-      />
+      <Suspense
+        fallback={
+          <div className="flex h-full w-full items-center justify-center bg-slate-100 text-xs font-semibold text-slate-400">
+            Loading live hiring map...
+          </div>
+        }
+      >
+        <RadarMap
+          pins={visiblePins}
+          selectedCompanyId={selectedPinId}
+          activeViewport={activeViewport}
+          viewportTrigger={viewportTrigger}
+          flyToTarget={flyToTarget}
+          highlightLayoffs={filters.layoffAlerts}
+          onSelectPin={handleSelectPin}
+          onBoundsChange={handleBoundsChange}
+        />
+      </Suspense>
 
       <TopFilterBar
         filters={filters}
@@ -433,47 +460,53 @@ export function App() {
         </div>
       )}
 
-      <CompanyDrawer
-        company={selectedCompany}
-        isLoading={isLoadingCompany}
-        preferredTab={preferredTab}
-        isSaved={Boolean(selectedCompany && savedCompanies[selectedCompany.id])}
-        appliedJobs={appliedJobs}
-        sponsoredSlot={activeDrawerSponsorSlot}
-        userId={authUser?.id ?? null}
-        careerStatus={userProfile?.careerStatus}
-        onToggleSave={handleToggleSaveCompany}
-        onTrackApplied={handleTrackApplied}
-        onClose={() => handleSelectPin(null)}
-      />
+      <Suspense fallback={null}>
+        {(selectedCompany || isLoadingCompany) && (
+          <CompanyDrawer
+            company={selectedCompany}
+            isLoading={isLoadingCompany}
+            preferredTab={preferredTab}
+            isSaved={Boolean(selectedCompany && savedCompanies[selectedCompany.id])}
+            appliedJobs={appliedJobs}
+            sponsoredSlot={activeDrawerSponsorSlot}
+            userId={authUser?.id ?? null}
+            careerStatus={userProfile?.careerStatus}
+            onToggleSave={handleToggleSaveCompany}
+            onTrackApplied={handleTrackApplied}
+            onClose={() => handleSelectPin(null)}
+          />
+        )}
 
-      {showHackathonsPanel && (
-        <HackathonsPanel
-          events={techEvents}
-          globalOnlineOnly={filters.globalOnline}
-          cityLabel={activeViewport.label}
-          sponsoredSlot={activeHackathonSponsorSlot}
-          userId={authUser?.id ?? null}
-          careerStatus={userProfile?.careerStatus}
-          onToggleGlobalOnline={() =>
-            setFilters((prev) => ({ ...prev, globalOnline: !prev.globalOnline }))
-          }
-          onClose={() =>
-            setFilters((prev) => ({ ...prev, hackathons: false, globalOnline: false }))
-          }
-        />
-      )}
+        {showHackathonsPanel && (
+          <HackathonsPanel
+            events={techEvents}
+            globalOnlineOnly={filters.globalOnline}
+            cityLabel={activeViewport.label}
+            sponsoredSlot={activeHackathonSponsorSlot}
+            userId={authUser?.id ?? null}
+            careerStatus={userProfile?.careerStatus}
+            onToggleGlobalOnline={() =>
+              setFilters((prev) => ({ ...prev, globalOnline: !prev.globalOnline }))
+            }
+            onClose={() =>
+              setFilters((prev) => ({ ...prev, hackathons: false, globalOnline: false }))
+            }
+          />
+        )}
 
-      <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
+        {isAuditOpen && (
+          <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
+        )}
 
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        onSuccess={() => setIsAuthOpen(false)}
-      />
+        {isAuthOpen && (
+          <AuthModal
+            isOpen={isAuthOpen}
+            onClose={() => setIsAuthOpen(false)}
+            onSuccess={() => setIsAuthOpen(false)}
+          />
+        )}
 
-      {authUser && userProfile && (
-        <>
+        {authUser && userProfile && isDashboardOpen && (
           <ProfileDashboardModal
             isOpen={isDashboardOpen}
             profile={userProfile}
@@ -512,15 +545,17 @@ export function App() {
             onUpdateJobStatus={handleTrackApplied}
             onSignOut={handleSignOut}
           />
+        )}
 
+        {authUser && userProfile && isProfileOpen && (
           <OnboardingModal
             isOpen={isProfileOpen}
             initialProfile={userProfile}
             onSaved={(updated) => setUserProfile(updated)}
             onClose={() => setIsProfileOpen(false)}
           />
-        </>
-      )}
+        )}
+      </Suspense>
     </main>
   );
 }

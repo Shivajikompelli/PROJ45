@@ -93,7 +93,9 @@ export function RadarMap({
   onSelectPin,
   onBoundsChange,
 }: RadarMapProps) {
-  const [basemap, setBasemap] = useState<BasemapKey>('liberty');
+  const [basemap, setBasemap] = useState<BasemapKey>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'positron' : 'liberty'
+  );
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
     y: number;
