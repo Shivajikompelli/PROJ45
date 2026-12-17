@@ -52,6 +52,7 @@ function extractCompanySlugs(): string[] {
 function buildSitemapXml(todayIso: string, companySlugs: string[]): string {
   const urls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: `${SITE_URL}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${SITE_URL}/map`, changefreq: 'daily', priority: '0.95' },
     ...CITY_SLUGS.map((slug) => ({
       loc: `${SITE_URL}/jobs/${slug}`,
       changefreq: 'daily',

@@ -82,10 +82,19 @@ function getInitialCityFromUrl(): CityKey {
   return 'Hyderabad';
 }
 
+function getInitialSearchFromUrl(): string {
+  try {
+    return new URLSearchParams(window.location.search).get('q') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export function App() {
   const [filters, setFilters] = useState<FilterState>(() => ({
     ...DEFAULT_FILTERS,
     city: getInitialCityFromUrl(),
+    searchQuery: getInitialSearchFromUrl(),
   }));
   const [viewportTrigger, setViewportTrigger] = useState(0);
   const [hasBounds, setHasBounds] = useState(false);
@@ -186,6 +195,14 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  // Open sign-in modal when navigated from LandingPage "Sign in" button (/map?auth=1)
+  useEffect(() => {
+    const authParam = new URLSearchParams(window.location.search).get('auth');
+    if (authParam === '1' && !authUser) {
+      setIsAuthOpen(true);
+    }
+  }, [authUser, setIsAuthOpen]);
 
   // Deep-link /?company=<id> from SEO company pages
   useEffect(() => {
