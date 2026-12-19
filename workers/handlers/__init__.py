@@ -14,6 +14,7 @@ from workers.handlers.jooble import JoobleHandler
 from workers.handlers.jsearch import JSearchHandler
 from workers.handlers.linkedin_guest import LinkedInGuestHandler
 from workers.handlers.oracle_hcm import OracleHcmHandler
+from workers.handlers.remote_boards import RemoteBoardsHandler
 from workers.handlers.workday import WorkdayHandler
 
 HANDLER_REGISTRY: dict[str, type[BaseJobHandler]] = {
@@ -25,6 +26,7 @@ HANDLER_REGISTRY: dict[str, type[BaseJobHandler]] = {
     "jsearch": JSearchHandler,
     "linkedin_guest": LinkedInGuestHandler,
     "oracle_hcm": OracleHcmHandler,
+    "remote_boards": RemoteBoardsHandler,
     "workday": WorkdayHandler,
 }
 
@@ -40,6 +42,7 @@ __all__ = [
     "LinkedInGuestHandler",
     "OracleHcmHandler",
     "RawJobRecord",
+    "RemoteBoardsHandler",
     "SOURCE_TIER_PRIORITY",
     "SourceTier",
     "WorkdayHandler",
