@@ -29,10 +29,12 @@ DEFAULT_QUERIES = [
 
 class JSearchHandler(BaseJobHandler):
     name = "jsearch"
+    source_tier = "AGGREGATOR_API"
 
     def __init__(self, api_key: Optional[str] = None, date_posted: str = "month") -> None:
         self.api_key = api_key or os.getenv("RAPIDAPI_KEY", "")
         self.date_posted = date_posted
+        self.last_status = "OK"
 
     def is_configured(self) -> bool:
         return bool(self.api_key)
@@ -44,19 +46,23 @@ class JSearchHandler(BaseJobHandler):
         max_pages: int = 2,
     ) -> list[RawJobRecord]:
         if not self.is_configured():
+            self.last_status = "Auth Missing"
             logger.info("Skipping JSearchHandler (RAPIDAPI_KEY not set)")
             return []
 
         search_queries = queries or DEFAULT_QUERIES
+        # Cap JSearch pages per query at 2 to protect RapidAPI monthly quota
+        effective_pages = max(1, min(max_pages, 2))
         records: list[RawJobRecord] = []
         seen_ids: set[str] = set()
+        self.last_status = "OK"
 
         for q in search_queries:
             params = urllib.parse.urlencode(
                 {
                     "query": f"{q} in {city}, India",
                     "page": "1",
-                    "num_pages": str(max_pages),
+                    "num_pages": str(effective_pages),
                     "date_posted": self.date_posted,
                 }
             )
@@ -74,7 +80,11 @@ class JSearchHandler(BaseJobHandler):
             except urllib.error.HTTPError as exc:
                 body = exc.read().decode("utf-8", errors="replace")[:180]
                 logger.warning("JSearch HTTP %s for query '%s': %s", exc.code, q, body)
+                if exc.code == 429:
+                    self.last_status = "Rate Limited"
+                    return records
                 if exc.code in (401, 403):
+                    self.last_status = "Auth Missing"
                     return records
                 continue
             except Exception as exc:
@@ -93,6 +103,18 @@ class JSearchHandler(BaseJobHandler):
                 if not company_name or not title:
                     continue
 
+                publisher = (item.get("job_publisher") or "").strip().lower()
+                if "glassdoor" in publisher:
+                    source_tag = "glassdoor"
+                elif "indeed" in publisher:
+                    source_tag = "indeed"
+                elif "naukri" in publisher:
+                    source_tag = "naukri"
+                elif "linkedin" in publisher:
+                    source_tag = "linkedin_jsearch"
+                else:
+                    source_tag = self.name
+
                 loc_parts = [
                     item.get("job_city") or city,
                     item.get("job_state") or "",
@@ -110,7 +132,8 @@ class JSearchHandler(BaseJobHandler):
 
                 records.append(
                     RawJobRecord(
-                        source=self.name,
+                        source=source_tag,
+                        source_tier="AGGREGATOR_API",
                         external_id=ext_id,
                         company_name=company_name,
                         title=title,
@@ -128,5 +151,5 @@ class JSearchHandler(BaseJobHandler):
                     )
                 )
 
-        logger.info("JSearchHandler fetched %d raw jobs for %s", len(records), city)
+        logger.info("JSearchHandler fetched %d raw jobs (incl. Glassdoor/Indeed) for %s", len(records), city)
         return records

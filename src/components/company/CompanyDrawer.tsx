@@ -525,10 +525,24 @@ export function CompanyDrawer({
               city={company.city}
             />
 
-            <div className="rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5">
+            <div className="rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5 space-y-2">
               <div className="flex items-start gap-2 text-[11px] text-slate-500">
                 <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span>{company.address}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-200/60 pt-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Employee Insights
+                </span>
+                <a
+                  href={`https://www.glassdoor.co.in/Search/results.htm?keyword=${encodeURIComponent(company.name)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                >
+                  <span>Glassdoor Reviews &amp; Salaries</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </div>
           </div>

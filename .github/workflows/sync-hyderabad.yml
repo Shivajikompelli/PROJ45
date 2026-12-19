@@ -47,18 +47,19 @@ jobs:
             echo "Skipping weekly directory sync (runs Sundays 00:00 UTC or when sync_directory=true)"
           fi
 
-      - name: Run 4-Tier Multi-City Job Ingestion Pipeline
+      - name: Run 4-Tier Multi-City Job Ingestion Pipeline (All 9 Sources)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
         run: |
           python3 -m workers.sync_pipeline \
             --cities "${{ github.event.inputs.cities || 'Hyderabad,Bengaluru,Pune,Chennai,NCR,Mumbai' }}" \
-            --sources ats,workday,amazon,oracle_hcm,adzuna,jooble,linkedin_guest \
-            --max-pages 2
+            --sources ats,workday,eightfold,amazon,oracle_hcm,adzuna,jooble,jsearch,linkedin_guest \
+            --max-pages 4
 
       - name: Ingest Live Global & India Hackathons (Devpost, Unstop, HackerEarth, Devfolio, Luma)
         env:

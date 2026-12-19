@@ -40,14 +40,17 @@ class AtsBoardsHandler(BaseJobHandler):
         records: list[RawJobRecord] = []
         self.last_status = "OK"
 
+        seen_boards: set[tuple[str, str]] = set()
         for c in companies:
-            if city and c.get("city", "").lower() != city.lower():
-                continue
-
             provider = (c.get("ats_provider") or "").strip().lower()
             slug = (c.get("ats_slug") or "").strip()
             if not provider or not slug:
                 continue
+
+            board_key = (provider, slug.lower())
+            if board_key in seen_boards:
+                continue
+            seen_boards.add(board_key)
 
             fetcher = ATS_FETCHERS.get(provider)
             if not fetcher:
