@@ -3,6 +3,21 @@ import type { AppliedJobRecord } from '../../lib/authService';
 import type { FresherRole } from '../../types/company';
 import { formatSourceBadge } from '../monetization/PipelineAuditModal';
 
+export function isAdzunaUrl(url?: string): boolean {
+  return Boolean(url && /adzuna\./i.test(url));
+}
+
+export function isDirectApplyLink(item: { applyUrl?: string; sourceTier?: string }): boolean {
+  if (isAdzunaUrl(item.applyUrl)) return false;
+  return item.sourceTier === 'ATS_DIRECT' || item.sourceTier === 'WORKDAY_PORTAL' || !item.sourceTier;
+}
+
+export function getApplySortRank(item: { applyUrl?: string; sourceTier?: string }): number {
+  if (isAdzunaUrl(item.applyUrl)) return 2;
+  if (item.sourceTier === 'ATS_DIRECT' || item.sourceTier === 'WORKDAY_PORTAL') return 0;
+  return 1;
+}
+
 interface RoleCardProps {
   role: FresherRole;
   companyId: string;
@@ -18,6 +33,9 @@ export function RoleCard({
   isApplied,
   onTrackApplied,
 }: RoleCardProps) {
+  const isAdzuna = isAdzunaUrl(role.applyUrl);
+  const isDirect = isDirectApplyLink(role);
+
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300">
       <div className="flex items-start justify-between gap-2">
@@ -59,9 +77,15 @@ export function RoleCard({
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+        <span
+          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+            isAdzuna
+              ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+              : 'bg-emerald-50/90 text-emerald-700'
+          }`}
+        >
           <ShieldCheck className="h-3 w-3" />
-          {formatSourceBadge(role.sourceList, role.sourceTier)}
+          {isAdzuna ? 'Aggregator (Adzuna)' : formatSourceBadge(role.sourceList, role.sourceTier)}
         </span>
       </div>
 
@@ -93,9 +117,20 @@ export function RoleCard({
             href={role.applyUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+            title={
+              isAdzuna
+                ? 'Opens Adzuna job page before forwarding to the employer form'
+                : 'Opens official company application portal directly'
+            }
+            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+              isAdzuna
+                ? 'text-slate-600 hover:text-slate-900'
+                : isDirect
+                  ? 'text-blue-700 hover:text-blue-800'
+                  : 'text-blue-700 hover:text-blue-800'
+            }`}
           >
-            Apply
+            {isAdzuna ? 'Via Adzuna' : isDirect ? 'Direct Apply' : 'Apply'}
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>

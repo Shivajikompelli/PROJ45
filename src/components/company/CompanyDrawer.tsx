@@ -27,7 +27,7 @@ import { NativeAdCard } from '../monetization/NativeAdCard';
 import { formatSourceBadge } from '../monetization/PipelineAuditModal';
 import { LayoffsTab } from './LayoffsTab';
 import { LiveAtsBanner } from './LiveAtsBanner';
-import { RoleCard } from './RoleCard';
+import { getApplySortRank, isAdzunaUrl, isDirectApplyLink, RoleCard } from './RoleCard';
 
 type DrawerTab = 'fresher' | 'experienced' | 'internships' | 'hackathons' | 'layoffs';
 type WorkModeFilter = 'All' | 'Remote' | 'Hybrid' | 'Onsite';
@@ -61,6 +61,7 @@ export function CompanyDrawer({
 }: CompanyDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
   const [workModeFilter, setWorkModeFilter] = useState<WorkModeFilter>('All');
+  const [directApplyOnly, setDirectApplyOnly] = useState(false);
   const [liveCheck, setLiveCheck] = useState<LiveJobCheckResult | null>(null);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const isOpen = Boolean(company) || isLoading;
@@ -75,6 +76,7 @@ export function CompanyDrawer({
     setLiveCheck(null);
     setIsCheckingLive(false);
     setWorkModeFilter('All');
+    setDirectApplyOnly(false);
     if (!company) return;
 
     if (preferredTab) setActiveTab(preferredTab);
@@ -122,23 +124,33 @@ export function CompanyDrawer({
     company && (company.experiencedRoles?.length ?? 0) > 0
       ? (company.experiencedRoles ?? [])
       : (liveCheck?.experiencedRoles ?? []);
-  const effectiveInternships =
+  const rawInternships =
     company && company.internships.length > 0
       ? company.internships
       : (liveCheck?.internships ?? []);
 
-  const effectiveFresherRoles =
-    workModeFilter === 'All'
-      ? rawFresherRoles
-      : rawFresherRoles.filter((r) => r.mode === workModeFilter);
-  const experiencedRoles =
-    workModeFilter === 'All'
-      ? rawExperiencedRoles
-      : rawExperiencedRoles.filter((r) => r.mode === workModeFilter);
+  const hasAnyAdzunaRole =
+    rawFresherRoles.some((r) => isAdzunaUrl(r.applyUrl)) ||
+    rawExperiencedRoles.some((r) => isAdzunaUrl(r.applyUrl)) ||
+    rawInternships.some((r) => isAdzunaUrl(r.applyUrl));
+
+  const effectiveFresherRoles = [...rawFresherRoles]
+    .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
+    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
+
+  const experiencedRoles = [...rawExperiencedRoles]
+    .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
+    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
+
+  const effectiveInternships = [...rawInternships]
+    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
 
   const totalOpenings = rawFresherRoles.reduce((sum, role) => sum + role.openings, 0);
   const totalLiveRoles =
-    rawFresherRoles.length + rawExperiencedRoles.length + effectiveInternships.length;
+    rawFresherRoles.length + rawExperiencedRoles.length + rawInternships.length;
 
   const handleManualLiveCheck = () => {
     if (!company || isCheckingLive) return;
@@ -366,6 +378,31 @@ export function CompanyDrawer({
                 </div>
               )}
 
+            {(activeTab === 'fresher' ||
+              activeTab === 'experienced' ||
+              activeTab === 'internships') &&
+              hasAnyAdzunaRole && (
+                <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                  <span className="text-[11px] font-medium text-slate-600">
+                    Hide Adzuna redirect popups
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={directApplyOnly}
+                    onClick={() => setDirectApplyOnly((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                      directApplyOnly
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    <span>{directApplyOnly ? 'Direct Apply Only: ON' : 'Direct Apply Only'}</span>
+                  </button>
+                </div>
+              )}
+
             {activeTab === 'fresher' &&
               (effectiveFresherRoles.length === 0 ? (
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
@@ -408,56 +445,77 @@ export function CompanyDrawer({
                   No active internship tracks published for this cycle.
                 </div>
               ) : (
-                effectiveInternships.map((intern) => (
-                  <div
-                    key={intern.id}
-                    className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                        {intern.title}
-                      </h3>
-                      <span className="shrink-0 rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
-                        PPO: {intern.ppoChance}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                      <span className="font-mono-data font-semibold text-slate-900">
-                        {intern.stipendMonthly}
-                      </span>
-                      <span className="text-slate-400">•</span>
-                      <span className="text-slate-600">{intern.duration}</span>
-                    </div>
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {intern.skills.map((skill) => (
-                        <span
-                          key={skill}
-                          className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                        >
-                          {skill}
+                effectiveInternships.map((intern) => {
+                  const isAdzuna = isAdzunaUrl(intern.applyUrl);
+                  const isDirect = isDirectApplyLink(intern);
+                  return (
+                    <div
+                      key={intern.id}
+                      className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {intern.title}
+                        </h3>
+                        <span className="shrink-0 rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                          PPO: {intern.ppoChance}
                         </span>
-                      ))}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                        <span className="font-mono-data font-semibold text-slate-900">
+                          {intern.stipendMonthly}
+                        </span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-600">{intern.duration}</span>
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {intern.skills.map((skill) => (
+                          <span
+                            key={skill}
+                            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                            isAdzuna
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                              : 'bg-emerald-50/90 text-emerald-700'
+                          }`}
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {isAdzuna
+                            ? 'Aggregator (Adzuna)'
+                            : formatSourceBadge(intern.sourceList, intern.sourceTier)}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+                        <span className="text-[11px] text-slate-400">Posted {intern.postedAgo}</span>
+                        <a
+                          href={intern.applyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={
+                            isAdzuna
+                              ? 'Opens Adzuna job page before forwarding to the employer form'
+                              : 'Opens official company application portal directly'
+                          }
+                          className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                            isAdzuna
+                              ? 'text-slate-600 hover:text-slate-900'
+                              : 'text-sky-700 hover:text-sky-800'
+                          }`}
+                        >
+                          {isAdzuna ? 'Via Adzuna' : isDirect ? 'Direct Apply' : 'Apply'}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/90 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                        <ShieldCheck className="h-3 w-3" />
-                        {formatSourceBadge(intern.sourceList, intern.sourceTier)}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
-                      <span className="text-[11px] text-slate-400">Posted {intern.postedAgo}</span>
-                      <a
-                        href={intern.applyUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800"
-                      >
-                        Apply
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               ))}
 
             {activeTab === 'hackathons' &&

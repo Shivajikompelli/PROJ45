@@ -130,6 +130,15 @@ class JSearchHandler(BaseJobHandler):
 
                 posted = (item.get("job_posted_at_datetime_utc") or "Live")[:10]
 
+                # Prefer direct employer portal link from apply_options when available
+                apply_url = item.get("job_apply_link") or item.get("job_google_link") or ""
+                apply_options = item.get("apply_options") or []
+                if isinstance(apply_options, list):
+                    for opt in apply_options:
+                        if opt.get("is_direct") and opt.get("apply_link"):
+                            apply_url = opt["apply_link"]
+                            break
+
                 records.append(
                     RawJobRecord(
                         source=source_tag,
@@ -139,7 +148,7 @@ class JSearchHandler(BaseJobHandler):
                         title=title,
                         location=loc_str,
                         city=city,
-                        apply_url=item.get("job_apply_link") or item.get("job_google_link") or "",
+                        apply_url=apply_url,
                         description=item.get("job_description") or "",
                         work_mode=work_mode,
                         compensation=comp,
