@@ -1,9 +1,9 @@
-name: HireRadar 12-Hour Automated Production Sync
+name: HireRadar 24-Hour Automated Production Sync
 
 on:
   schedule:
-    # Run every 12 hours (UTC)
-    - cron: '0 */12 * * *'
+    # Run once every 24 hours (12:00 UTC / 05:30 PM IST)
+    - cron: '0 12 * * *'
   workflow_dispatch:
 
 jobs:

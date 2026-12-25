@@ -8,6 +8,8 @@ Layer 1 API handlers.
 from __future__ import annotations
 
 import logging
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,7 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
             {"fresher_count": 0, "intern_count": 0, "total_open_roles": 0}
         ).neq("id", "__none__").execute()
 
+    now_iso = datetime.now(timezone.utc).isoformat()
     company_rows: list[dict[str, Any]] = []
     job_rows: list[dict[str, Any]] = []
 
@@ -87,7 +90,8 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                     "source_tier": j.source_tier,
                     "source_list": j.source_list or [j.source_tier],
                     "duplicate_hits": j.duplicate_hits,
-                    "last_seen_sync_id": j.last_seen_sync_id,
+                    "last_seen_sync_id": j.last_seen_sync_id or os.getenv("SYNC_RUN_ID") or None,
+                    "last_seen_at": now_iso,
                     "application_deadline": j.application_deadline,
                     "is_active": True,
                     "closed_at": None,

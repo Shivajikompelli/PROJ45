@@ -2,8 +2,8 @@ name: Sync HireRadar Multi-City Jobs, Directory, Events & Layoffs
 
 on:
   schedule:
-    # Run every 6 hours (UTC) automatically
-    - cron: '0 */6 * * *'
+    # Run once every 24 hours (00:00 UTC / 05:30 AM IST)
+    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       cities:
@@ -37,14 +37,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          if [ "${{ github.event.inputs.sync_directory }}" = "true" ] || [ "$(date -u +%u%H)" = "700" ]; then
+          if [ "${{ github.event.inputs.sync_directory }}" = "true" ] || [ "$(date -u +%u)" = "7" ]; then
             python3 -m workers.ingest_directory \
               --skip-osm \
               --countries IN,US,GB,DE,CA,SG,JP,AU,FR,NL,IE,AE \
               --wikidata-limit 800 \
               --write-supabase
           else
-            echo "Skipping weekly directory sync (runs Sundays 00:00 UTC or when sync_directory=true)"
+            echo "Skipping weekly directory sync (runs Sundays or when sync_directory=true)"
           fi
 
       - name: Run 4-Tier Multi-City Job Ingestion Pipeline (All 10 Sources)
@@ -55,6 +55,7 @@ jobs:
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          SYNC_RUN_ID: sync-${{ github.run_id }}
         run: |
           python3 -m workers.sync_pipeline \
             --cities "${{ github.event.inputs.cities || 'Hyderabad,Bengaluru,Pune,Chennai,NCR,Mumbai' }}" \
@@ -78,8 +79,8 @@ jobs:
           NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
         run: python3 -m workers.ingest_layoffs
 
-      - name: Run Stale-Job Reaper (404/410 Link Check + 21-Day TTL Pruning)
+      - name: Run Stale-Job Reaper (Mark-and-Sweep + 404/410 Link Check + 21-Day TTL)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python3 -m workers.reaper --max-link-checks 50
+        run: python3 -m workers.reaper --sync-run-id "sync-${{ github.run_id }}" --max-link-checks 150

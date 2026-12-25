@@ -229,13 +229,27 @@ def run_reaper(
         max_link_checks=max_link_checks,
         dry_run=dry_run,
     )
-    if sync_run_id and synced_company_ids:
-        report.mark_and_sweep_pruned = mark_and_sweep_direct_sources(
-            client=client,
-            sync_run_id=sync_run_id,
-            synced_company_ids=synced_company_ids,
-            dry_run=dry_run,
-        )
+    if sync_run_id:
+        target_company_ids = synced_company_ids
+        if target_company_ids is None:
+            seen_res = (
+                client.table("job_intakes")
+                .select("company_id")
+                .eq("last_seen_sync_id", sync_run_id)
+                .in_("source_tier", ["ATS_DIRECT", "WORKDAY_PORTAL"])
+                .limit(5000)
+                .execute()
+            )
+            target_company_ids = sorted(
+                {row["company_id"] for row in (seen_res.data or []) if row.get("company_id")}
+            )
+        if target_company_ids:
+            report.mark_and_sweep_pruned = mark_and_sweep_direct_sources(
+                client=client,
+                sync_run_id=sync_run_id,
+                synced_company_ids=target_company_ids,
+                dry_run=dry_run,
+            )
 
     logger.info(
         "Reaper complete | mark_and_sweep=%d ttl=%d deadline=%d link_404=%d banner=%d (checked_links=%d)",
