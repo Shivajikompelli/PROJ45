@@ -648,3 +648,134 @@ export async function fetchActiveTechEvents(): Promise<HackathonEvent[]> {
     return fallbackEvents;
   }
 }
+
+export interface MatchedJobSummary {
+  id: string;
+  companyId: string;
+  companyName: string;
+  companyCity: string;
+  companyHub: string;
+  title: string;
+  intakeType: string;
+  workMode: string;
+  compensation: string;
+  applyUrl: string;
+  sourceTier?: string;
+  score: number;
+  tier: 'strong' | 'good' | 'gap';
+  matchedSkills: string[];
+  missingSkills: string[];
+}
+
+/**
+ * Scores active jobs across HireRadar against the user's resume skills and returns the top matches.
+ */
+export async function fetchTopMatchingJobs(
+  userSkills: string[],
+  limit = 24
+): Promise<{ matches: MatchedJobSummary[]; totalScanned: number }> {
+  if (!userSkills.length) return { matches: [], totalScanned: 0 };
+
+  const { computeJobMatch } = await import('./resumeMatcher');
+
+  const scoreSeedFallback = () => {
+    const out: MatchedJobSummary[] = [];
+    let scanned = 0;
+    for (const c of SEED_COMPANIES) {
+      const roles = [
+        ...c.fresherRoles.map((r) => ({ ...r, intakeType: 'fresher' })),
+        ...(c.experiencedRoles ?? []).map((r) => ({ ...r, intakeType: 'experienced' })),
+      ];
+      for (const r of roles) {
+        scanned++;
+        const match = computeJobMatch(userSkills, { title: r.title, skills: r.skills });
+        if (!match || match.matchedSkills.length === 0) continue;
+        out.push({
+          id: r.id,
+          companyId: c.id,
+          companyName: c.name,
+          companyCity: c.city,
+          companyHub: c.hub,
+          title: r.title,
+          intakeType: r.intakeType,
+          workMode: r.mode,
+          compensation: r.ctcLpa,
+          applyUrl: r.applyUrl,
+          sourceTier: r.sourceTier,
+          score: match.score,
+          tier: match.tier,
+          matchedSkills: match.matchedSkills,
+          missingSkills: match.missingSkills,
+        });
+      }
+    }
+    out.sort((a, b) => b.score - a.score || b.matchedSkills.length - a.matchedSkills.length);
+    return { matches: out.slice(0, limit), totalScanned: scanned };
+  };
+
+  if (!isSupabaseConfigured || !supabase) {
+    return scoreSeedFallback();
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('job_intakes')
+      .select(
+        'id, company_id, intake_type, title, compensation, work_mode, skills, apply_url, source_tier, companies!inner(id, name, city, hub)'
+      )
+      .eq('is_active', true)
+      .limit(450);
+
+    if (error || !data || data.length === 0) {
+      return scoreSeedFallback();
+    }
+
+    const out: MatchedJobSummary[] = [];
+    for (const row of data as Array<Record<string, unknown>>) {
+      const compRaw = row.companies;
+      const comp = (Array.isArray(compRaw) ? compRaw[0] : compRaw) as
+        | { id?: string; name?: string; city?: string; hub?: string }
+        | undefined;
+      if (!comp?.id || !comp?.name) continue;
+
+      const title = String(row.title ?? '');
+      const skills = Array.isArray(row.skills) ? (row.skills as string[]) : [];
+      const match = computeJobMatch(userSkills, { title, skills });
+      if (!match || match.matchedSkills.length === 0) continue;
+
+      out.push({
+        id: String(row.id),
+        companyId: String(comp.id),
+        companyName: String(comp.name),
+        companyCity: String(comp.city ?? ''),
+        companyHub: String(comp.hub ?? ''),
+        title,
+        intakeType: String(row.intake_type ?? 'fresher'),
+        workMode: String(row.work_mode ?? 'Hybrid'),
+        compensation: String(row.compensation ?? 'Competitive'),
+        applyUrl: String(row.apply_url ?? ''),
+        sourceTier: row.source_tier ? String(row.source_tier) : undefined,
+        score: match.score,
+        tier: match.tier,
+        matchedSkills: match.matchedSkills,
+        missingSkills: match.missingSkills,
+      });
+    }
+
+    // Sort by best score, then prefer direct ATS links over Adzuna
+    out.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.matchedSkills.length !== a.matchedSkills.length) {
+        return b.matchedSkills.length - a.matchedSkills.length;
+      }
+      const aDirect = a.sourceTier === 'ATS_DIRECT' || a.sourceTier === 'WORKDAY_PORTAL' ? 0 : 1;
+      const bDirect = b.sourceTier === 'ATS_DIRECT' || b.sourceTier === 'WORKDAY_PORTAL' ? 0 : 1;
+      return aDirect - bDirect;
+    });
+
+    return { matches: out.slice(0, limit), totalScanned: data.length };
+  } catch {
+    return scoreSeedFallback();
+  }
+}
+

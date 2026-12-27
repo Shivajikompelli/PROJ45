@@ -563,6 +563,36 @@ export function App() {
             initialSkills={effectiveUserSkills}
             isAuthenticated={Boolean(authUser)}
             onSaveSkills={handleSaveResumeSkills}
+            onSelectCompany={(companyId, companyName, companyCity, companyHub) => {
+              setIsResumeMatchOpen(false);
+              const existingPin = pins.find((p) => p.id === companyId);
+              if (existingPin) {
+                setFlyToTarget((prev) => ({
+                  center: existingPin.coordinates,
+                  zoom: 12.6,
+                  trigger: (prev?.trigger ?? 0) + 1,
+                }));
+                void handleSelectPin(existingPin);
+              } else {
+                void handleSelectPin({
+                  id: companyId,
+                  name: companyName,
+                  shortCode: companyName.slice(0, 2).toUpperCase(),
+                  sector: 'IT',
+                  industry: '',
+                  city: companyCity,
+                  hub: companyHub,
+                  hiringMomentum: 'Active Hiring',
+                  coordinates: [78.38, 17.44],
+                  fresherOpenings: 0,
+                  fresherRoleCount: 0,
+                  experiencedCount: 0,
+                  internshipCount: 0,
+                  hackathonCount: 0,
+                  layoffCount: 0,
+                });
+              }
+            }}
             onClose={() => setIsResumeMatchOpen(false)}
           />
         )}

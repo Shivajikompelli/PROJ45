@@ -550,15 +550,23 @@ export function CompanyDrawer({
                         <div className="flex items-center gap-1.5 shrink-0">
                           {match && (
                             <span
-                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono-data text-[10px] font-extrabold ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono-data text-[10px] font-bold ${
                                 match.tier === 'strong'
-                                  ? 'bg-emerald-600 text-white'
+                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
                                   : match.tier === 'good'
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-amber-100 text-amber-900'
+                                    ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
+                                    : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200'
                               }`}
                             >
-                              <Sparkles className="h-2.5 w-2.5" />
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  match.tier === 'strong'
+                                    ? 'bg-emerald-500'
+                                    : match.tier === 'good'
+                                      ? 'bg-blue-500'
+                                      : 'bg-slate-400'
+                                }`}
+                              />
                               {match.score}%
                             </span>
                           )}
@@ -575,32 +583,31 @@ export function CompanyDrawer({
                         <span className="text-slate-600">{intern.duration}</span>
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {intern.skills.map((skill) => (
-                          <span
-                            key={skill}
-                            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                          >
-                            {skill}
-                          </span>
-                        ))}
+                        {intern.skills.map((skill) => {
+                          const isMatched = Boolean(
+                            match?.matchedSkills.some((ms) => ms.toLowerCase() === skill.toLowerCase())
+                          );
+                          const isMissing = Boolean(
+                            match?.missingSkills.some((ms) => ms.toLowerCase() === skill.toLowerCase())
+                          );
+                          return (
+                            <span
+                              key={skill}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                isMatched
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                                  : isMissing
+                                    ? 'border border-dashed border-slate-300 bg-slate-50/70 text-slate-500'
+                                    : 'bg-slate-100/90 text-slate-700'
+                              }`}
+                            >
+                              {isMissing && <span className="text-[10px] text-slate-400">+</span>}
+                              {skill}
+                            </span>
+                          );
+                        })}
                       </div>
-                      {match && match.missingSkills.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/50 px-2.5 py-1.5">
-                          <span className="text-[10px] font-semibold text-amber-900">
-                            Missing: {match.missingSkills.join(', ')}
-                          </span>
-                          <a
-                            href={buildCourseraSkillUrl(match.missingSkills)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline"
-                          >
-                            Learn on Coursera
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
-                        </div>
-                      )}
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                         <span
                           className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
                             isAdzuna
@@ -613,6 +620,18 @@ export function CompanyDrawer({
                             ? 'Aggregator (Adzuna)'
                             : formatSourceBadge(intern.sourceList, intern.sourceTier)}
                         </span>
+                        {match && match.missingSkills.length > 0 && (
+                          <a
+                            href={buildCourseraSkillUrl(match.missingSkills)}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={`Courses for ${match.missingSkills.join(', ')}`}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-blue-700 transition-colors"
+                          >
+                            <span>Upskill on Coursera</span>
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
                       </div>
                       <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                         <span className="text-[11px] text-slate-400">Posted {intern.postedAgo}</span>
