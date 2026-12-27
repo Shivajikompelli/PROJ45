@@ -34,6 +34,8 @@ export function ResumeMatchModal({
   const [pastedText, setPastedText] = useState('');
   const [customSkill, setCustomSkill] = useState('');
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [isParsing, setIsParsing] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -41,6 +43,8 @@ export function ResumeMatchModal({
     if (isOpen) {
       setSkills(initialSkills);
       setUploadStatus(null);
+      setIsParsing(false);
+      setIsDragging(false);
     }
   }, [isOpen, initialSkills]);
 
@@ -69,28 +73,40 @@ export function ResumeMatchModal({
 
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
-    setUploadStatus(`Scanning ${file.name}...`);
+    setIsParsing(true);
+    setUploadStatus(`Reading ${file.name}...`);
     try {
       const text = await extractTextFromResumeFile(file);
-      const extracted = extractSkillsFromText(text);
+      const extracted = extractSkillsFromText(text, true);
       if (extracted.length > 0) {
         mergeSkills(extracted);
-        setUploadStatus(`Extracted ${extracted.length} skills from ${file.name}`);
+        setUploadStatus(
+          `Detected ${extracted.length} skill${extracted.length === 1 ? '' : 's'} from ${file.name}`
+        );
       } else {
         setUploadStatus(
           `Could not detect text in ${file.name} (scanned image PDF?). Paste your resume text below instead.`
         );
       }
     } catch {
-      setUploadStatus('Could not read file — please paste your resume text below.');
+      setUploadStatus(
+        `Could not read ${file.name} — try uploading a standard .pdf/.docx or paste your resume text below.`
+      );
+    } finally {
+      setIsParsing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
   };
 
   const handleExtractFromPaste = () => {
-    const extracted = extractSkillsFromText(pastedText);
+    const extracted = extractSkillsFromText(pastedText, true);
     if (extracted.length > 0) {
       mergeSkills(extracted);
-      setUploadStatus(`Extracted ${extracted.length} skills from pasted resume`);
+      setUploadStatus(
+        `Detected ${extracted.length} skill${extracted.length === 1 ? '' : 's'} from pasted resume`
+      );
       setPastedText('');
     } else {
       setUploadStatus('No matching tech/core skills detected — try adding chips below.');
@@ -142,17 +158,42 @@ export function ResumeMatchModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.txt,.md"
+            accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             className="hidden"
             onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
           />
           <button
             type="button"
+            disabled={isParsing}
             onClick={() => fileInputRef.current?.click()}
-            className="flex w-full items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 px-4 py-4 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:bg-blue-50/40 transition-colors cursor-pointer"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const dropped = e.dataTransfer.files?.[0] ?? null;
+              void handleFileChange(dropped);
+            }}
+            className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-4 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+              isDragging
+                ? 'border-blue-600 bg-blue-50 text-blue-800'
+                : 'border-slate-300 bg-slate-50/80 text-slate-700 hover:border-blue-500 hover:bg-blue-50/40'
+            }`}
           >
-            <Upload className="h-4 w-4 text-blue-700" />
-            <span>Upload Resume (.pdf or .txt) to Auto-Extract Skills</span>
+            <span className="inline-flex items-center gap-2">
+              <Upload className={`h-4 w-4 text-blue-700 ${isParsing ? 'animate-bounce' : ''}`} />
+              <span>
+                {isParsing
+                  ? 'Extracting all skills from your resume...'
+                  : 'Upload Resume (.pdf, .docx, or .txt) to Auto-Detect Skills'}
+              </span>
+            </span>
+            <span className="text-[10px] font-medium text-slate-500">
+              Click to browse or drag & drop your CV here
+            </span>
           </button>
           {uploadStatus && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-blue-700">
