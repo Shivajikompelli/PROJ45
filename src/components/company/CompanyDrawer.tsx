@@ -11,6 +11,7 @@ import {
   GraduationCap,
   MapPin,
   ShieldCheck,
+  Sparkles,
   Trophy,
   Users,
   X,
@@ -22,6 +23,7 @@ import {
 } from '../../lib/authService';
 import { cacheGlobalCompany } from '../../lib/globalDirectory';
 import { checkLiveAtsJobs, type LiveJobCheckResult } from '../../lib/liveJobCheck';
+import { buildCourseraSkillUrl, computeJobMatch } from '../../lib/resumeMatcher';
 import type { CompanyRecord } from '../../types/company';
 import { NativeAdCard } from '../monetization/NativeAdCard';
 import { formatSourceBadge } from '../monetization/PipelineAuditModal';
@@ -41,8 +43,10 @@ interface CompanyDrawerProps {
   sponsoredSlot?: SponsoredSlot | null;
   userId?: string | null;
   careerStatus?: string | null;
+  userSkills?: string[];
   onToggleSave?: (company: CompanyRecord) => void;
   onTrackApplied?: (job: AppliedJobRecord) => void;
+  onOpenResumeMatch?: () => void;
   onClose: () => void;
 }
 
@@ -55,13 +59,16 @@ export function CompanyDrawer({
   sponsoredSlot = null,
   userId = null,
   careerStatus = null,
+  userSkills = [],
   onToggleSave,
   onTrackApplied,
+  onOpenResumeMatch,
   onClose,
 }: CompanyDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('fresher');
   const [workModeFilter, setWorkModeFilter] = useState<WorkModeFilter>('All');
   const [directApplyOnly, setDirectApplyOnly] = useState(false);
+  const [sortByMatch, setSortByMatch] = useState(true);
   const [liveCheck, setLiveCheck] = useState<LiveJobCheckResult | null>(null);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const isOpen = Boolean(company) || isLoading;
@@ -134,19 +141,43 @@ export function CompanyDrawer({
     rawExperiencedRoles.some((r) => isAdzunaUrl(r.applyUrl)) ||
     rawInternships.some((r) => isAdzunaUrl(r.applyUrl));
 
-  const effectiveFresherRoles = [...rawFresherRoles]
-    .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
-    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
-    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
+  const hasResumeSkills = userSkills.length > 0;
 
-  const experiencedRoles = [...rawExperiencedRoles]
-    .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
-    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
-    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
+  const sortRoles = <T extends { title: string; skills: string[]; applyUrl?: string; sourceTier?: string }>(
+    list: T[]
+  ): T[] => {
+    return [...list].sort((a, b) => {
+      if (hasResumeSkills && sortByMatch) {
+        const sa = computeJobMatch(userSkills, a)?.score ?? 0;
+        const sb = computeJobMatch(userSkills, b)?.score ?? 0;
+        if (sb !== sa) return sb - sa;
+      }
+      return getApplySortRank(a) - getApplySortRank(b);
+    });
+  };
 
-  const effectiveInternships = [...rawInternships]
-    .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
-    .sort((a, b) => getApplySortRank(a) - getApplySortRank(b));
+  const effectiveFresherRoles = sortRoles(
+    rawFresherRoles
+      .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
+      .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+  );
+
+  const experiencedRoles = sortRoles(
+    rawExperiencedRoles
+      .filter((r) => (workModeFilter === 'All' ? true : r.mode === workModeFilter))
+      .filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+  );
+
+  const effectiveInternships = sortRoles(
+    rawInternships.filter((r) => (directApplyOnly ? !isAdzunaUrl(r.applyUrl) : true))
+  );
+
+  const bestMatchScore = hasResumeSkills
+    ? [...rawFresherRoles, ...rawExperiencedRoles, ...rawInternships].reduce((best, r) => {
+        const s = computeJobMatch(userSkills, r)?.score ?? 0;
+        return Math.max(best, s);
+      }, 0)
+    : null;
 
   const totalOpenings = rawFresherRoles.reduce((sum, role) => sum + role.openings, 0);
   const totalLiveRoles =
@@ -403,6 +434,62 @@ export function CompanyDrawer({
                 </div>
               )}
 
+            {(activeTab === 'fresher' ||
+              activeTab === 'experienced' ||
+              activeTab === 'internships') &&
+              totalLiveRoles > 0 &&
+              onOpenResumeMatch && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/60 px-3 py-2">
+                  {hasResumeSkills ? (
+                    <>
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
+                        <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+                        <span>
+                          Best match here:{' '}
+                          <strong className="font-mono-data text-emerald-700">
+                            {bestMatchScore}%
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSortByMatch((v) => !v)}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                            sortByMatch
+                              ? 'bg-blue-700 text-white'
+                              : 'bg-white text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {sortByMatch ? 'Best Match First' : 'Sort by Match'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onOpenResumeMatch}
+                          className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          Edit Skills
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-medium text-slate-700">
+                        See your <strong>% Match</strong> &amp; missing skills for these roles
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenResumeMatch}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-blue-800 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Match Resume
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
             {activeTab === 'fresher' &&
               (effectiveFresherRoles.length === 0 ? (
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
@@ -416,6 +503,7 @@ export function CompanyDrawer({
                     companyId={company.id}
                     variant="fresher"
                     isApplied={appliedJobs[role.id]?.status === 'applied'}
+                    userSkills={userSkills}
                     onTrackApplied={onTrackApplied}
                   />
                 ))
@@ -434,6 +522,7 @@ export function CompanyDrawer({
                     companyId={company.id}
                     variant="experienced"
                     isApplied={appliedJobs[role.id]?.status === 'applied'}
+                    userSkills={userSkills}
                     onTrackApplied={onTrackApplied}
                   />
                 ))
@@ -448,6 +537,7 @@ export function CompanyDrawer({
                 effectiveInternships.map((intern) => {
                   const isAdzuna = isAdzunaUrl(intern.applyUrl);
                   const isDirect = isDirectApplyLink(intern);
+                  const match = computeJobMatch(userSkills, intern);
                   return (
                     <div
                       key={intern.id}
@@ -457,9 +547,25 @@ export function CompanyDrawer({
                         <h3 className="text-sm font-bold text-slate-900 leading-snug">
                           {intern.title}
                         </h3>
-                        <span className="shrink-0 rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
-                          PPO: {intern.ppoChance}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {match && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono-data text-[10px] font-extrabold ${
+                                match.tier === 'strong'
+                                  ? 'bg-emerald-600 text-white'
+                                  : match.tier === 'good'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              <Sparkles className="h-2.5 w-2.5" />
+                              {match.score}%
+                            </span>
+                          )}
+                          <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                            PPO: {intern.ppoChance}
+                          </span>
+                        </div>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
                         <span className="font-mono-data font-semibold text-slate-900">
@@ -478,6 +584,22 @@ export function CompanyDrawer({
                           </span>
                         ))}
                       </div>
+                      {match && match.missingSkills.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-amber-200/70 bg-amber-50/50 px-2.5 py-1.5">
+                          <span className="text-[10px] font-semibold text-amber-900">
+                            Missing: {match.missingSkills.join(', ')}
+                          </span>
+                          <a
+                            href={buildCourseraSkillUrl(match.missingSkills)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline"
+                          >
+                            Learn on Coursera
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </div>
+                      )}
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                         <span
                           className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${

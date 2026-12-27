@@ -1,5 +1,6 @@
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { Check, ExternalLink, ShieldCheck, Sparkles } from 'lucide-react';
 import type { AppliedJobRecord } from '../../lib/authService';
+import { buildCourseraSkillUrl, computeJobMatch } from '../../lib/resumeMatcher';
 import type { FresherRole } from '../../types/company';
 import { formatSourceBadge } from '../monetization/PipelineAuditModal';
 
@@ -23,6 +24,7 @@ interface RoleCardProps {
   companyId: string;
   variant: 'fresher' | 'experienced';
   isApplied: boolean;
+  userSkills?: string[];
   onTrackApplied?: (job: AppliedJobRecord) => void;
 }
 
@@ -31,18 +33,38 @@ export function RoleCard({
   companyId,
   variant,
   isApplied,
+  userSkills = [],
   onTrackApplied,
 }: RoleCardProps) {
   const isAdzuna = isAdzunaUrl(role.applyUrl);
   const isDirect = isDirectApplyLink(role);
+  const match = computeJobMatch(userSkills, role);
+  const matchedSet = new Set((match?.matchedSkills ?? []).map((s) => s.toLowerCase()));
 
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300">
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-sm font-bold text-slate-900 leading-snug">{role.title}</h3>
-        <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-          {role.mode}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {match && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono-data text-[10px] font-extrabold ${
+                match.tier === 'strong'
+                  ? 'bg-emerald-600 text-white'
+                  : match.tier === 'good'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-amber-100 text-amber-900'
+              }`}
+              title={`Matched ${match.matchedSkills.length} skill(s) from your resume`}
+            >
+              <Sparkles className="h-2.5 w-2.5" />
+              {match.score}% Match
+            </span>
+          )}
+          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+            {role.mode}
+          </span>
+        </div>
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
@@ -66,15 +88,52 @@ export function RoleCard({
       </div>
 
       <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {role.skills.map((skill) => (
-          <span
-            key={skill}
-            className="rounded-md bg-slate-100/90 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-          >
-            {skill}
-          </span>
-        ))}
+        {role.skills.map((skill) => {
+          const isMatched = matchedSet.has(skill.toLowerCase());
+          return (
+            <span
+              key={skill}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                isMatched
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                  : 'bg-slate-100/90 text-slate-700'
+              }`}
+            >
+              {isMatched && <Check className="h-2.5 w-2.5 text-emerald-600" />}
+              {skill}
+            </span>
+          );
+        })}
       </div>
+
+      {match && match.missingSkills.length > 0 && (
+        <div className="mt-2.5 rounded-lg border border-amber-200/70 bg-amber-50/50 px-2.5 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                Missing:
+              </span>
+              {match.missingSkills.map((ms) => (
+                <span
+                  key={ms}
+                  className="rounded border border-dashed border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
+                >
+                  {ms}
+                </span>
+              ))}
+            </div>
+            <a
+              href={buildCourseraSkillUrl(match.missingSkills)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline shrink-0"
+            >
+              Learn on Coursera
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          </div>
+        </div>
+      )}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <span
@@ -123,11 +182,7 @@ export function RoleCard({
                 : 'Opens official company application portal directly'
             }
             className={`inline-flex items-center gap-1 text-xs font-semibold ${
-              isAdzuna
-                ? 'text-slate-600 hover:text-slate-900'
-                : isDirect
-                  ? 'text-blue-700 hover:text-blue-800'
-                  : 'text-blue-700 hover:text-blue-800'
+              isAdzuna ? 'text-slate-600 hover:text-slate-900' : 'text-blue-700 hover:text-blue-800'
             }`}
           >
             {isAdzuna ? 'Via Adzuna' : isDirect ? 'Direct Apply' : 'Apply'}

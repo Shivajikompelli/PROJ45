@@ -42,6 +42,7 @@ interface TopFilterBarProps {
   isSearchingGlobal: boolean;
   isAuthenticated: boolean;
   userProfile: UserProfile | null;
+  resumeSkillCount: number;
   onCitySelect: (city: CityKey) => void;
   onSectorChange: (sector: 'All' | Sector) => void;
   onToggleSignal: (key: SignalToggleKey) => void;
@@ -49,6 +50,7 @@ interface TopFilterBarProps {
   onSelectGlobalCompany: (company: CompanyRecord) => void;
   onResetFilters: () => void;
   onOpenAuditModal: () => void;
+  onOpenResumeMatch: () => void;
   onOpenAuthModal: () => void;
   onOpenProfileModal: () => void;
   onSignOut: () => void;
@@ -66,6 +68,7 @@ export function TopFilterBar({
   isSearchingGlobal,
   isAuthenticated,
   userProfile,
+  resumeSkillCount,
   onCitySelect,
   onSectorChange,
   onToggleSignal,
@@ -73,6 +76,7 @@ export function TopFilterBar({
   onSelectGlobalCompany,
   onResetFilters,
   onOpenAuditModal,
+  onOpenResumeMatch,
   onOpenAuthModal,
   onOpenProfileModal,
   onSignOut,
@@ -174,6 +178,20 @@ export function TopFilterBar({
               <MapPin className="h-3 w-3 text-blue-700" />
               <span>{activeCityLabel}</span>
               <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+
+            <button
+              id="mobile-resume-match-btn"
+              type="button"
+              onClick={onOpenResumeMatch}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold shadow-xs transition-all active:scale-95 ${
+                resumeSkillCount > 0
+                  ? 'bg-blue-700 text-white'
+                  : 'bento-surface text-blue-700'
+              }`}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>{resumeSkillCount > 0 ? `Match (${resumeSkillCount})` : 'Resume Match'}</span>
             </button>
 
             <button
@@ -603,6 +621,21 @@ export function TopFilterBar({
               <span>Reset</span>
             </button>
           )}
+          <button
+            id="open-resume-match-btn"
+            type="button"
+            onClick={onOpenResumeMatch}
+            className={`flex h-9 items-center gap-1.5 rounded-2xl px-3 text-xs font-bold transition-colors cursor-pointer ${
+              resumeSkillCount > 0
+                ? 'bg-blue-700 text-white shadow-xs hover:bg-blue-800'
+                : 'bento-surface text-blue-700 hover:bg-white'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>
+              {resumeSkillCount > 0 ? `Resume Match (${resumeSkillCount})` : 'Resume Match'}
+            </span>
+          </button>
           <button
             id="open-audit-modal-btn"
             type="button"

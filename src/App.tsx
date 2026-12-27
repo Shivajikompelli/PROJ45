@@ -30,13 +30,23 @@ const ProfileDashboardModal = lazy(() =>
     default: m.ProfileDashboardModal,
   }))
 );
+const ResumeMatchModal = lazy(() =>
+  import('./components/auth/ResumeMatchModal').then((m) => ({
+    default: m.ResumeMatchModal,
+  }))
+);
 import {
   FALLBACK_SPONSORED_SLOTS,
   fetchSponsoredSlots,
   selectContextualSponsorSlot,
   trackActivityEvent,
+  upsertUserProfile,
   type SponsoredSlot,
 } from './lib/authService';
+import {
+  loadSavedResumeSkills,
+  saveResumeSkillsLocally,
+} from './lib/resumeMatcher';
 import { companyRecordToPin } from './lib/globalDirectory';
 import {
   createDebouncedBoundsFetcher,
@@ -110,6 +120,10 @@ export function App() {
   const [isLoadingCompany, setIsLoadingCompany] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
+  const [isResumeMatchOpen, setIsResumeMatchOpen] = useState(false);
+  const [localResumeSkills, setLocalResumeSkills] = useState<string[]>(() =>
+    loadSavedResumeSkills()
+  );
   const [drawerSponsorSlots, setDrawerSponsorSlots] = useState<SponsoredSlot[]>(
     FALLBACK_SPONSORED_SLOTS.filter((s) => s.slotLocation === 'company_drawer')
   );
@@ -417,6 +431,30 @@ export function App() {
     filters.layoffAlerts ||
     filters.searchQuery.trim().length > 0;
 
+  const effectiveUserSkills = useMemo(() => {
+    const merged = new Set<string>();
+    for (const s of userProfile?.skills ?? []) {
+      if (s.trim()) merged.add(s.trim());
+    }
+    for (const s of localResumeSkills) {
+      if (s.trim()) merged.add(s.trim());
+    }
+    return Array.from(merged);
+  }, [userProfile?.skills, localResumeSkills]);
+
+  const handleSaveResumeSkills = useCallback(
+    async (nextSkills: string[]) => {
+      setLocalResumeSkills(nextSkills);
+      saveResumeSkillsLocally(nextSkills);
+      if (authUser && userProfile) {
+        const updated = { ...userProfile, skills: nextSkills };
+        setUserProfile(updated);
+        await upsertUserProfile(updated);
+      }
+    },
+    [authUser, userProfile, setUserProfile]
+  );
+
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-slate-100">
       <Suspense
@@ -448,6 +486,7 @@ export function App() {
         isSearchingGlobal={isSearchingGlobal}
         isAuthenticated={Boolean(authUser)}
         userProfile={userProfile}
+        resumeSkillCount={effectiveUserSkills.length}
         onCitySelect={(city: CityKey) => {
           setFilters((prev) => ({ ...prev, city }));
           setViewportTrigger((n) => n + 1);
@@ -458,6 +497,7 @@ export function App() {
         onSelectGlobalCompany={handleSelectGlobalCompany}
         onResetFilters={() => setFilters((prev) => ({ ...DEFAULT_FILTERS, city: prev.city }))}
         onOpenAuditModal={() => setIsAuditOpen(true)}
+        onOpenResumeMatch={() => setIsResumeMatchOpen(true)}
         onOpenAuthModal={() => setIsAuthOpen(true)}
         onOpenProfileModal={() => setIsDashboardOpen(true)}
         onSignOut={handleSignOut}
@@ -488,8 +528,10 @@ export function App() {
             sponsoredSlot={activeDrawerSponsorSlot}
             userId={authUser?.id ?? null}
             careerStatus={userProfile?.careerStatus}
+            userSkills={effectiveUserSkills}
             onToggleSave={handleToggleSaveCompany}
             onTrackApplied={handleTrackApplied}
+            onOpenResumeMatch={() => setIsResumeMatchOpen(true)}
             onClose={() => handleSelectPin(null)}
           />
         )}
@@ -513,6 +555,16 @@ export function App() {
 
         {isAuditOpen && (
           <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
+        )}
+
+        {isResumeMatchOpen && (
+          <ResumeMatchModal
+            isOpen={isResumeMatchOpen}
+            initialSkills={effectiveUserSkills}
+            isAuthenticated={Boolean(authUser)}
+            onSaveSkills={handleSaveResumeSkills}
+            onClose={() => setIsResumeMatchOpen(false)}
+          />
         )}
 
         {isAuthOpen && (
