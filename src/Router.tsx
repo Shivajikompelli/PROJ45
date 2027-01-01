@@ -8,6 +8,9 @@ const CityJobsPage = lazy(() =>
 const CompanyProfilePage = lazy(() =>
   import('./pages/CompanyProfilePage').then((m) => ({ default: m.CompanyProfilePage }))
 );
+const JobDetailPage = lazy(() =>
+  import('./pages/JobDetailPage').then((m) => ({ default: m.JobDetailPage }))
+);
 const PrivacyPage = lazy(() =>
   import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage }))
 );
@@ -71,6 +74,15 @@ export function Router() {
     return (
       <Suspense fallback={<RouteFallback />}>
         <TermsPage onNavigate={navigate} />
+      </Suspense>
+    );
+  }
+
+  const jobMatch = pathname.match(/^\/job\/([^/]+)\/?$/i);
+  if (jobMatch) {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <JobDetailPage jobId={jobMatch[1]} onNavigate={navigate} />
       </Suspense>
     );
   }

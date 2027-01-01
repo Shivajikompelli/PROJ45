@@ -36,8 +36,11 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
         )
 
     if replace_existing:
-        logger.info("Refreshing live job_intakes while preserving permanent directory companies...")
-        client.table("job_intakes").delete().neq("id", "__none__").execute()
+        logger.info("Soft-deactivating previous job_intakes (never deleting) while preserving companies...")
+        now_reset = datetime.now(timezone.utc).isoformat()
+        client.table("job_intakes").update(
+            {"is_active": False, "closed_at": now_reset}
+        ).eq("is_active", True).execute()
         client.table("companies").update(
             {"fresher_count": 0, "intern_count": 0, "total_open_roles": 0}
         ).neq("id", "__none__").execute()
@@ -58,7 +61,7 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                 "hub": c.hub,
                 "address": c.address,
                 "location": to_ewkt_point(c.lng, c.lat),
-                "headcount_india": "Live Verified",
+                "headcount_india": "Employer",
                 "tier": "Global GCC" if c.sector == "IT" else "Industrial Leader",
                 "hiring_momentum": "Active Hiring",
                 "stability_status": "Stable",
@@ -86,6 +89,9 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
                     "skills": j.skills,
                     "openings": 1,
                     "posted_ago": j.posted_ago,
+                    "posted_at": j.posted_at,
+                    "location_confirmed": j.location_confirmed,
+                    "raw_location": j.raw_location or None,
                     "apply_url": j.apply_url,
                     "source_tier": j.source_tier,
                     "source_list": j.source_list or [j.source_tier],
@@ -101,9 +107,23 @@ def load_to_supabase(companies: list[ResolvedCompany], replace_existing: bool = 
     if company_rows:
         client.table("companies").upsert(company_rows, on_conflict="id").execute()
     if job_rows:
-        # Upsert in chunks of 200 to stay well within payload limits
+        # Upsert in chunks of 200; gracefully strip Phase 1 columns if SQL migration not yet applied
+        phase1_cols = ("posted_at", "location_confirmed", "raw_location")
+        use_phase1_cols = True
         for i in range(0, len(job_rows), 200):
-            client.table("job_intakes").upsert(job_rows[i : i + 200], on_conflict="id").execute()
+            batch = job_rows[i : i + 200]
+            if not use_phase1_cols:
+                batch = [{k: v for k, v in r.items() if k not in phase1_cols} for r in batch]
+            try:
+                client.table("job_intakes").upsert(batch, on_conflict="id").execute()
+            except Exception as exc:
+                if use_phase1_cols and any(col in str(exc) for col in phase1_cols):
+                    logger.warning("Phase 1 columns not yet migrated; retrying upsert without them.")
+                    use_phase1_cols = False
+                    slim = [{k: v for k, v in r.items() if k not in phase1_cols} for r in batch]
+                    client.table("job_intakes").upsert(slim, on_conflict="id").execute()
+                else:
+                    raise
 
     return {"companies": len(company_rows), "jobs": len(job_rows)}
 

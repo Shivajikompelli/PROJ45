@@ -23,9 +23,14 @@ export const BASEMAPS: Array<{ key: BasemapKey; label: string; url: string }> = 
 interface MapLegendBarProps {
   basemap: BasemapKey;
   onBasemapChange: (next: BasemapKey) => void;
+  onOpenUnconfirmed?: () => void;
 }
 
-export function MapLegendBar({ basemap, onBasemapChange }: MapLegendBarProps) {
+export function MapLegendBar({
+  basemap,
+  onBasemapChange,
+  onOpenUnconfirmed,
+}: MapLegendBarProps) {
   return (
     <div className="pointer-events-none fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 flex flex-wrap items-center gap-2">
       <div className="bento-surface pointer-events-auto hidden sm:flex items-center gap-4 rounded-2xl px-3.5 py-2 text-xs text-slate-600">
@@ -70,16 +75,29 @@ export function MapLegendBar({ basemap, onBasemapChange }: MapLegendBarProps) {
         ))}
       </div>
 
-      <div className="bento-surface pointer-events-auto hidden md:flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-[11px] font-semibold text-slate-500">
-        <a href="/jobs/hyderabad" className="hover:text-slate-900 transition-colors">
+      <div className="bento-surface pointer-events-auto flex items-center gap-2.5 rounded-2xl px-3 py-1.5 text-[11px] font-semibold text-slate-500">
+        {onOpenUnconfirmed && (
+          <>
+            <button
+              type="button"
+              onClick={onOpenUnconfirmed}
+              className="text-amber-700 hover:text-amber-900 transition-colors cursor-pointer"
+              title="Jobs whose posting does not clearly confirm a city location"
+            >
+              Location unconfirmed
+            </button>
+            <span className="hidden md:inline text-slate-300">·</span>
+          </>
+        )}
+        <a href="/jobs/hyderabad" className="hidden md:inline hover:text-slate-900 transition-colors">
           Directory
         </a>
-        <span className="text-slate-300">·</span>
-        <a href="/privacy" className="hover:text-slate-900 transition-colors">
+        <span className="hidden md:inline text-slate-300">·</span>
+        <a href="/privacy" className="hidden md:inline hover:text-slate-900 transition-colors">
           Privacy
         </a>
-        <span className="text-slate-300">·</span>
-        <a href="/terms" className="hover:text-slate-900 transition-colors">
+        <span className="hidden md:inline text-slate-300">·</span>
+        <a href="/terms" className="hidden md:inline hover:text-slate-900 transition-colors">
           Terms
         </a>
       </div>

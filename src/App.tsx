@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { List, Map as MapIcon, RotateCcw } from 'lucide-react';
+import { MobileCompanyList } from './components/map/MobileCompanyList';
 import { TopFilterBar } from './components/map/TopFilterBar';
 import { CITY_VIEWPORTS, INITIAL_VIEWPORT } from './data/cities';
 import { useAuthProfile } from './hooks/useAuthProfile';
@@ -33,6 +34,11 @@ const ProfileDashboardModal = lazy(() =>
 const ResumeMatchModal = lazy(() =>
   import('./components/auth/ResumeMatchModal').then((m) => ({
     default: m.ResumeMatchModal,
+  }))
+);
+const UnconfirmedJobsModal = lazy(() =>
+  import('./components/company/UnconfirmedJobsModal').then((m) => ({
+    default: m.UnconfirmedJobsModal,
   }))
 );
 import {
@@ -121,6 +127,8 @@ export function App() {
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isResumeMatchOpen, setIsResumeMatchOpen] = useState(false);
+  const [isUnconfirmedOpen, setIsUnconfirmedOpen] = useState(false);
+  const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
   const [localResumeSkills, setLocalResumeSkills] = useState<string[]>(() =>
     loadSavedResumeSkills()
   );
@@ -473,6 +481,7 @@ export function App() {
           highlightLayoffs={filters.layoffAlerts}
           onSelectPin={handleSelectPin}
           onBoundsChange={handleBoundsChange}
+          onOpenUnconfirmed={() => setIsUnconfirmedOpen(true)}
         />
       </Suspense>
 
@@ -503,7 +512,41 @@ export function App() {
         onSignOut={handleSignOut}
       />
 
-      {hasBounds && visiblePins.length === 0 && hasActiveFilters && !showHackathonsPanel && (
+      {mobileView === 'list' && !showHackathonsPanel && (
+        <MobileCompanyList
+          pins={visiblePins}
+          cityLabel={activeViewport.label}
+          onSelectPin={(pin) => {
+            void handleSelectPin(pin);
+          }}
+        />
+      )}
+
+      {!selectedCompany && !isLoadingCompany && !showHackathonsPanel && (
+        <div className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 md:hidden">
+          <button
+            id="mobile-map-list-toggle"
+            type="button"
+            onClick={() => setMobileView((v) => (v === 'map' ? 'list' : 'map'))}
+            style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+            className="flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold shadow-xl ring-1 ring-white/20 active:scale-95 transition-transform cursor-pointer"
+          >
+            {mobileView === 'map' ? (
+              <>
+                <List className="h-3.5 w-3.5 text-sky-400" />
+                <span>List View ({visiblePins.length})</span>
+              </>
+            ) : (
+              <>
+                <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+                <span>Map View</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {hasBounds && visiblePins.length === 0 && hasActiveFilters && !showHackathonsPanel && mobileView === 'map' && (
         <div className="bento-surface fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 flex items-center gap-3 rounded-2xl px-4 py-3 text-xs font-medium text-slate-700">
           <span>No companies match the active filters in this map view.</span>
           <button
@@ -555,6 +598,13 @@ export function App() {
 
         {isAuditOpen && (
           <PipelineAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} />
+        )}
+
+        {isUnconfirmedOpen && (
+          <UnconfirmedJobsModal
+            isOpen={isUnconfirmedOpen}
+            onClose={() => setIsUnconfirmedOpen(false)}
+          />
         )}
 
         {isResumeMatchOpen && (

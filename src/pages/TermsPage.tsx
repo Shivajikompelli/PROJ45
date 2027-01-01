@@ -59,11 +59,16 @@ export function TermsPage({ onNavigate }: LegalPageProps) {
           </section>
 
           <section className="space-y-2 text-sm leading-relaxed text-slate-700">
-            <h2 className="text-base font-bold text-slate-900">2. Third-Party Links &amp; Accuracy</h2>
+            <h2 className="text-base font-bold text-slate-900">
+              2. Third-Party Links, Affiliate Disclosure &amp; Accuracy
+            </h2>
             <p>
               Job openings, stipends, deadlines, and layoff signals are refreshed automatically from
               public endpoints and news feeds. Always verify final eligibility, compensation, and
-              application deadlines on the employer&apos;s official career portal.
+              application deadlines on the employer&apos;s official career portal. Some optional
+              upskilling links (such as Coursera course links routed via Cuelinks) are clearly
+              labeled <strong>Affiliate</strong> or <strong>Sponsored · Affiliate</strong>; HireRadar
+              may earn a commission at no extra cost to you if you sign up through those links.
             </p>
           </section>
 

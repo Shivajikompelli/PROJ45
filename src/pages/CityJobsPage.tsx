@@ -82,6 +82,15 @@ export const SEO_CITY_HUBS: CityHubMeta[] = [
     description:
       'Browse verified fresher, internship, and experienced roles across Gurugram, Noida, and New Delhi.',
   },
+  {
+    slug: 'mumbai',
+    cityKey: 'Global',
+    displayName: 'Mumbai',
+    dbCity: 'Mumbai',
+    corridors: 'BKC, Powai, Lower Parel, Andheri, Navi Mumbai, Thane',
+    description:
+      'Explore live fresher jobs, internships, and tech/finance openings across Mumbai and Navi Mumbai employers.',
+  },
 ];
 
 interface CityJobsPageProps {
@@ -224,78 +233,17 @@ export function CityJobsPage({ citySlug, onNavigate }: CityJobsPageProps) {
     };
   }, [hub]);
 
-  // Dynamic <title>, meta description, canonical & Google-compliant JobPosting JSON-LD schema
-  const jsonLd = useMemo(() => {
-    const regionBySlug: Record<string, { region: string; postalCode: string }> = {
-      hyderabad: { region: 'Telangana', postalCode: '500081' },
-      bengaluru: { region: 'Karnataka', postalCode: '560103' },
-      pune: { region: 'Maharashtra', postalCode: '411057' },
-      chennai: { region: 'Tamil Nadu', postalCode: '600113' },
-      'delhi-ncr': { region: 'Haryana', postalCode: '122002' },
-    };
-    const locMeta = regionBySlug[hub.slug] ?? { region: 'India', postalCode: '500081' };
-    const now = new Date();
-    const datePosted = now.toISOString().slice(0, 10);
-    const validThroughDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
-
-    return {
+  // City listing page uses CollectionPage JSON-LD only (JobPosting lives exclusively on /job/:id pages)
+  const jsonLd = useMemo(
+    () => ({
       '@context': 'https://schema.org',
-      '@type': 'ItemList',
+      '@type': 'CollectionPage',
       name: `${hub.displayName} Fresher, Internship & Tech Jobs — HireRadar`,
       description: hub.description,
-      numberOfItems: jobs.length,
-      itemListElement: jobs.slice(0, 20).map((j, idx) => {
-        const isRemote = j.workMode.toLowerCase() === 'remote';
-        const jobPosting: Record<string, unknown> = {
-          '@type': 'JobPosting',
-          title: j.title,
-          description: `<p>${j.companyName} is hiring for <strong>${j.title}</strong> (${j.intakeType.replace('_', ' ')} · ${j.workMode}) in ${j.hub}, ${hub.displayName}. Compensation: ${j.compensation || 'Competitive'}. Apply directly on the official ${j.companyName} career portal via HireRadar.</p>`,
-          identifier: {
-            '@type': 'PropertyValue',
-            name: j.companyName,
-            value: j.id,
-          },
-          datePosted,
-          validThrough: `${validThroughDate}T23:59:59+05:30`,
-          employmentType: j.intakeType === 'internship' ? 'INTERN' : 'FULL_TIME',
-          hiringOrganization: {
-            '@type': 'Organization',
-            name: j.companyName,
-            sameAs: `https://www.hireradar.site/company/${encodeURIComponent(j.companyId)}`,
-          },
-          jobLocation: {
-            '@type': 'Place',
-            address: {
-              '@type': 'PostalAddress',
-              streetAddress: j.hub || hub.displayName,
-              addressLocality: hub.displayName,
-              addressRegion: locMeta.region,
-              postalCode: locMeta.postalCode,
-              addressCountry: 'IN',
-            },
-          },
-          directApply: true,
-          url: j.applyUrl || `https://www.hireradar.site/company/${encodeURIComponent(j.companyId)}`,
-        };
-
-        if (isRemote) {
-          jobPosting.jobLocationType = 'TELECOMMUTE';
-          jobPosting.applicantLocationRequirements = {
-            '@type': 'Country',
-            name: 'India',
-          };
-        }
-
-        return {
-          '@type': 'ListItem',
-          position: idx + 1,
-          item: jobPosting,
-        };
-      }),
-    };
-  }, [hub, jobs]);
+      url: `https://www.hireradar.site/jobs/${hub.slug}`,
+    }),
+    [hub]
+  );
 
   useEffect(() => {
     document.title = `${hub.displayName} Jobs, Fresher Roles & Internships | HireRadar`;
@@ -480,7 +428,18 @@ export function CityJobsPage({ citySlug, onNavigate }: CityJobsPageProps) {
               <tbody className="divide-y divide-slate-100">
                 {jobs.map((job) => (
                   <tr key={job.id} className="hover:bg-slate-50/80">
-                    <td className="px-5 py-3 font-semibold text-slate-900">{job.title}</td>
+                    <td className="px-5 py-3 font-semibold text-slate-900">
+                      <a
+                        href={`/job/${encodeURIComponent(job.id)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onNavigate(`/job/${encodeURIComponent(job.id)}`);
+                        }}
+                        className="hover:text-blue-700 hover:underline"
+                      >
+                        {job.title}
+                      </a>
+                    </td>
                     <td className="px-4 py-3">
                       <button
                         type="button"

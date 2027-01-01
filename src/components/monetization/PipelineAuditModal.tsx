@@ -48,7 +48,7 @@ const TIER_META: Record<
 
 export function formatSourceBadge(sourceList?: string[], sourceTier?: string): string {
   const list = sourceList && sourceList.length > 0 ? sourceList : sourceTier ? [sourceTier] : [];
-  if (list.length === 0) return 'Official Career Portal';
+  if (list.length === 0) return 'Career Portal';
 
   const friendly = list.map((tier) => {
     switch (tier) {
@@ -57,18 +57,19 @@ export function formatSourceBadge(sourceList?: string[], sourceTier?: string): s
       case 'WORKDAY_PORTAL':
         return 'Workday';
       case 'AGGREGATOR_API':
-        return 'Aggregator';
+        return 'Job Aggregator';
       case 'LINKEDIN_GUEST':
-        return 'LinkedIn';
+        return 'External Listing';
       default:
-        return tier;
+        return 'Job Feed';
     }
   });
 
-  if (friendly.length === 1) {
-    return friendly[0] === 'Career Portal' ? 'Official Career Portal' : friendly[0];
+  const unique = Array.from(new Set(friendly));
+  if (unique.length === 1) {
+    return unique[0] === 'Career Portal' ? 'Official Career Portal' : unique[0];
   }
-  return `Verified via ${friendly.join(' & ')}`;
+  return `Listed on ${unique.join(' & ')}`;
 }
 
 export function PipelineAuditModal({ isOpen, onClose }: PipelineAuditModalProps) {

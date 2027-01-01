@@ -97,13 +97,16 @@ export function PrivacyPage({ onNavigate }: LegalPageProps) {
 
           <section className="space-y-2 text-sm leading-relaxed text-slate-700">
             <h2 className="text-base font-bold text-slate-900">
-              3. Sponsored Content &amp; Aggregated Analytics
+              3. Sponsored Content, Affiliate Links &amp; Aggregated Analytics
             </h2>
             <p>
-              HireRadar displays clearly labeled <strong>Sponsored</strong> partner cards inside
-              drawers to keep the platform free. We never sell your raw email address or private
-              contact details to third-party data brokers. Any hiring trend insights are strictly
-              aggregated and anonymized across cities and skills.
+              HireRadar displays clearly labeled <strong>Sponsored</strong> partner cards and{' '}
+              <strong>Affiliate</strong> upskilling links (including Coursera course links routed
+              through Cuelinks) to keep the platform free. If you enroll or purchase through an
+              affiliate link, HireRadar may earn a referral commission at no additional cost to you.
+              Affiliate partnerships never influence job rankings, match scores, or direct employer
+              application links. We never sell your raw email address or private contact details to
+              third-party data brokers.
             </p>
           </section>
 

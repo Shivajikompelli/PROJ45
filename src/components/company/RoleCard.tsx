@@ -1,5 +1,7 @@
-import { Check, ExternalLink, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { AlertCircle, Check, ExternalLink, Flag, ShieldCheck } from 'lucide-react';
 import type { AppliedJobRecord } from '../../lib/authService';
+import { isRecentlyVerified, reportBrokenLink } from '../../lib/radarApi';
 import { buildCourseraSkillUrl, computeJobMatch } from '../../lib/resumeMatcher';
 import type { FresherRole } from '../../types/company';
 import { formatSourceBadge } from '../monetization/PipelineAuditModal';
@@ -36,10 +38,32 @@ export function RoleCard({
   userSkills = [],
   onTrackApplied,
 }: RoleCardProps) {
+  const [reported, setReported] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
+
   const isAdzuna = isAdzunaUrl(role.applyUrl);
   const isDirect = isDirectApplyLink(role);
+  const liveVerified = isRecentlyVerified(role.checkStatus, role.lastCheckedAt);
+  const isUncheckable = role.checkStatus === 'uncheckable';
   const match = computeJobMatch(userSkills, role);
   const matchedSet = new Set((match?.matchedSkills ?? []).map((s) => s.toLowerCase()));
+
+  const handleReportBroken = async () => {
+    if (reported || isReporting) return;
+    setIsReporting(true);
+    try {
+      await reportBrokenLink({
+        jobId: role.id,
+        companyId,
+        jobTitle: role.title,
+        applyUrl: role.applyUrl,
+        reason: 'broken_or_closed_link',
+      });
+      setReported(true);
+    } finally {
+      setIsReporting(false);
+    }
+  };
 
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs transition-colors hover:border-slate-300">
@@ -95,60 +119,106 @@ export function RoleCard({
         )}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {role.skills.map((skill) => {
-          const isMatched = matchedSet.has(skill.toLowerCase());
-          const isMissing = Boolean(
-            match && match.missingSkills.some((ms) => ms.toLowerCase() === skill.toLowerCase())
-          );
-          return (
-            <span
-              key={skill}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                isMatched
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-                  : isMissing
-                    ? 'border border-dashed border-slate-300 bg-slate-50/70 text-slate-500'
-                    : 'bg-slate-100/90 text-slate-700'
-              }`}
-              title={isMatched ? 'Matched on your resume' : isMissing ? 'Missing from your resume' : undefined}
-            >
-              {isMatched && <Check className="h-2.5 w-2.5 text-emerald-600" />}
-              {isMissing && <span className="text-[10px] text-slate-400">+</span>}
-              {skill}
-            </span>
-          );
-        })}
-      </div>
+      {role.skills.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {role.skills.map((skill) => {
+            const isMatched = matchedSet.has(skill.toLowerCase());
+            const isMissing = Boolean(
+              match && match.missingSkills.some((ms) => ms.toLowerCase() === skill.toLowerCase())
+            );
+            return (
+              <span
+                key={skill}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  isMatched
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                    : isMissing
+                      ? 'border border-dashed border-slate-300 bg-slate-50/70 text-slate-500'
+                      : 'bg-slate-100/90 text-slate-700'
+                }`}
+                title={
+                  isMatched
+                    ? 'Matched on your resume'
+                    : isMissing
+                      ? 'Missing from your resume'
+                      : undefined
+                }
+              >
+                {isMatched && <Check className="h-2.5 w-2.5 text-emerald-600" />}
+                {isMissing && <span className="text-[10px] text-slate-400">+</span>}
+                {skill}
+              </span>
+            );
+          })}
+        </div>
+      )}
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <span
-          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-            isAdzuna
-              ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
-              : 'bg-emerald-50/90 text-emerald-700'
-          }`}
-        >
-          <ShieldCheck className="h-3 w-3" />
-          {isAdzuna ? 'Aggregator (Adzuna)' : formatSourceBadge(role.sourceList, role.sourceTier)}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+              isAdzuna
+                ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {isAdzuna ? 'Aggregator (Adzuna)' : formatSourceBadge(role.sourceList, role.sourceTier)}
+          </span>
+          {liveVerified && (
+            <span
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200/70"
+              title={`Link verified ${role.lastCheckedAt ? new Date(role.lastCheckedAt).toLocaleDateString() : 'recently'}`}
+            >
+              <ShieldCheck className="h-3 w-3" />
+              Live Verified
+            </span>
+          )}
+          {isUncheckable && (
+            <span
+              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500"
+              title="Employer portal blocks automated link checks; verify on the apply page"
+            >
+              <AlertCircle className="h-3 w-3" />
+              Check unavailable
+            </span>
+          )}
+        </div>
         {match && match.missingSkills.length > 0 && (
           <a
             href={buildCourseraSkillUrl(match.missingSkills)}
             target="_blank"
-            rel="noreferrer"
-            title={`Courses for ${match.missingSkills.join(', ')}`}
+            rel="sponsored noopener noreferrer"
+            title={`Affiliate link: Coursera courses for ${match.missingSkills.join(', ')} (HireRadar may earn a commission at no extra cost)`}
             className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-blue-700 transition-colors"
           >
             <span>Upskill on Coursera</span>
+            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+              Affiliate
+            </span>
             <ExternalLink className="h-2.5 w-2.5" />
           </a>
         )}
       </div>
 
-      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
-        <span className="text-[11px] text-slate-400">Posted {role.postedAgo}</span>
-        <div className="flex items-center gap-2.5">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11px] text-slate-400 truncate">Posted {role.postedAgo}</span>
+          <button
+            type="button"
+            disabled={reported || isReporting}
+            onClick={() => void handleReportBroken()}
+            title="Flag this listing if the link is broken or closed"
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer disabled:cursor-default ${
+              reported
+                ? 'bg-amber-50 text-amber-800'
+                : 'text-slate-400 hover:bg-slate-100 hover:text-rose-600'
+            }`}
+          >
+            <Flag className="h-2.5 w-2.5" />
+            <span>{reported ? 'Reported' : 'Report broken link'}</span>
+          </button>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
           {onTrackApplied && (
             <button
               type="button"

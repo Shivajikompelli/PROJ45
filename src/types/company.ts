@@ -15,6 +15,8 @@ export type CityKey =
   | 'NCR'
   | 'Global';
 
+export type JobCheckStatus = 'unchecked' | 'verified' | 'uncheckable' | 'closed';
+
 export interface FresherRole {
   id: string;
   title: string;
@@ -24,6 +26,11 @@ export interface FresherRole {
   skills: string[];
   openings: number;
   postedAgo: string;
+  postedAt?: string;
+  lastCheckedAt?: string;
+  checkStatus?: JobCheckStatus;
+  locationConfirmed?: boolean;
+  rawLocation?: string;
   applyUrl: string;
   sourceTier?: string;
   sourceList?: string[];
@@ -38,6 +45,11 @@ export interface InternshipRole {
   ppoChance: 'High' | 'Moderate' | 'Performance-based';
   skills: string[];
   postedAgo: string;
+  postedAt?: string;
+  lastCheckedAt?: string;
+  checkStatus?: JobCheckStatus;
+  locationConfirmed?: boolean;
+  rawLocation?: string;
   applyUrl: string;
   sourceTier?: string;
   sourceList?: string[];

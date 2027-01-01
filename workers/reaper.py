@@ -52,6 +52,8 @@ class ReaperReport:
     deadline_pruned: int = 0
     link_404_pruned: int = 0
     closed_banner_pruned: int = 0
+    verified_links: int = 0
+    uncheckable_links: int = 0
     checked_links: int = 0
 
     @property
@@ -65,10 +67,15 @@ class ReaperReport:
         )
 
 
-def probe_job_url_is_closed(url: str, timeout: float = 8.0) -> tuple[bool, str]:
-    """Check whether a job URL is closed (HTTP 404/410 or closure text in body)."""
+def probe_job_url(url: str, timeout: float = 8.0) -> tuple[str, str]:
+    """Check a job URL and return `(check_status, reason)`.
+
+    - `'verified'`: HTTP 2xx and no closure banner detected
+    - `'closed'`: HTTP 404/410 or explicit closure banner in body
+    - `'uncheckable'`: HTTP 403/429/5xx, network timeout, or invalid URL
+    """
     if not url or not url.startswith(("http://", "https://")):
-        return False, "skip_invalid_url"
+        return "uncheckable", "skip_invalid_url"
 
     req = urllib.request.Request(
         url,
@@ -83,17 +90,31 @@ def probe_job_url_is_closed(url: str, timeout: float = 8.0) -> tuple[bool, str]:
             body = resp.read(65536).decode("utf-8", errors="replace").lower()
             for pattern in CLOSED_PATTERNS:
                 if pattern in body:
-                    return True, f"closed_banner:{pattern}"
-            return False, f"http_{resp.status}"
+                    return "closed", f"closed_banner:{pattern}"
+            if 200 <= resp.status < 300:
+                return "verified", f"http_{resp.status}"
+            return "uncheckable", f"http_{resp.status}"
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 410):
-            return True, f"http_{exc.code}"
-        return False, f"http_{exc.code}"
+            return "closed", f"http_{exc.code}"
+        return "uncheckable", f"http_{exc.code}"
     except Exception as exc:
-        return False, f"network_error:{exc}"
+        return "uncheckable", f"network_error:{exc}"
 
 
-def _deactivate_job_ids(client: Any, job_ids: list[str], dry_run: bool) -> int:
+def probe_job_url_is_closed(url: str, timeout: float = 8.0) -> tuple[bool, str]:
+    """Backward-compatible wrapper returning `(is_closed, reason)`."""
+    status, reason = probe_job_url(url, timeout=timeout)
+    return (status == "closed"), reason
+
+
+def _update_check_status(
+    client: Any,
+    job_ids: list[str],
+    status: str,
+    dry_run: bool,
+) -> int:
+    """Stamp `last_checked_at` and `check_status` on checked jobs (graceful pre-migration fallback)."""
     if not job_ids:
         return 0
     if dry_run or client is None:
@@ -101,12 +122,49 @@ def _deactivate_job_ids(client: Any, job_ids: list[str], dry_run: bool) -> int:
     now_iso = datetime.now(timezone.utc).isoformat()
     for i in range(0, len(job_ids), 100):
         batch = job_ids[i : i + 100]
-        (
-            client.table("job_intakes")
-            .update({"is_active": False, "closed_at": now_iso})
-            .in_("id", batch)
-            .execute()
-        )
+        try:
+            (
+                client.table("job_intakes")
+                .update({"last_checked_at": now_iso, "check_status": status})
+                .in_("id", batch)
+                .execute()
+            )
+        except Exception:
+            # Phase 1 columns not yet migrated — skip silently
+            return 0
+    return len(job_ids)
+
+
+def _deactivate_job_ids(client: Any, job_ids: list[str], dry_run: bool) -> int:
+    """Hide closed jobs (`is_active = False`, `closed_at = NOW()`). Never deletes rows."""
+    if not job_ids:
+        return 0
+    if dry_run or client is None:
+        return len(job_ids)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for i in range(0, len(job_ids), 100):
+        batch = job_ids[i : i + 100]
+        try:
+            (
+                client.table("job_intakes")
+                .update(
+                    {
+                        "is_active": False,
+                        "closed_at": now_iso,
+                        "last_checked_at": now_iso,
+                        "check_status": "closed",
+                    }
+                )
+                .in_("id", batch)
+                .execute()
+            )
+        except Exception:
+            (
+                client.table("job_intakes")
+                .update({"is_active": False, "closed_at": now_iso})
+                .in_("id", batch)
+                .execute()
+            )
     return len(job_ids)
 
 
@@ -144,7 +202,7 @@ def reap_aggregator_and_guest_jobs(
     max_link_checks: int = 25,
     dry_run: bool = False,
 ) -> ReaperReport:
-    """Prune stale AGGREGATOR_API and LINKEDIN_GUEST jobs by deadline, TTL, and HTTP link checks."""
+    """Re-check active listings (oldest `last_checked_at` first), hide closed ones, and flag uncheckable ones."""
     report = ReaperReport()
     if client is None:
         return report
@@ -152,20 +210,32 @@ def reap_aggregator_and_guest_jobs(
     now = datetime.now(timezone.utc)
     ttl_cutoff = now - timedelta(days=ttl_days)
 
-    res = (
-        client.table("job_intakes")
-        .select("id, apply_url, source_tier, last_seen_at, application_deadline")
-        .eq("is_active", True)
-        .in_("source_tier", ["AGGREGATOR_API", "LINKEDIN_GUEST"])
-        .limit(500)
-        .execute()
-    )
+    try:
+        res = (
+            client.table("job_intakes")
+            .select("id, apply_url, source_tier, last_seen_at, last_checked_at, application_deadline")
+            .eq("is_active", True)
+            .order("last_checked_at", desc=False, nullsfirst=True)
+            .limit(500)
+            .execute()
+        )
+    except Exception:
+        res = (
+            client.table("job_intakes")
+            .select("id, apply_url, source_tier, last_seen_at, application_deadline")
+            .eq("is_active", True)
+            .in_("source_tier", ["AGGREGATOR_API", "LINKEDIN_GUEST"])
+            .limit(500)
+            .execute()
+        )
     rows = res.data or []
 
     deadline_ids: list[str] = []
     ttl_ids: list[str] = []
     link_404_ids: list[str] = []
     banner_ids: list[str] = []
+    verified_ids: list[str] = []
+    uncheckable_ids: list[str] = []
 
     for row in rows:
         job_id = row["id"]
@@ -181,9 +251,9 @@ def reap_aggregator_and_guest_jobs(
             except ValueError:
                 pass
 
-        # 2. Unverified for > 21 days
+        # 2. Unverified for > ttl_days (only for aggregator/guest tiers)
         last_seen_raw = row.get("last_seen_at")
-        if last_seen_raw:
+        if last_seen_raw and row.get("source_tier") in ("AGGREGATOR_API", "LINKEDIN_GUEST"):
             try:
                 ls = datetime.fromisoformat(str(last_seen_raw).replace("Z", "+00:00"))
                 if ls < ttl_cutoff:
@@ -192,20 +262,26 @@ def reap_aggregator_and_guest_jobs(
             except ValueError:
                 pass
 
-        # 3. Live HTTP 404/410 & closure banner probe (bounded per run)
+        # 3. Live HTTP probe (bounded per run, rotating via oldest last_checked_at)
         if report.checked_links < max_link_checks and row.get("apply_url"):
             report.checked_links += 1
-            is_closed, reason = probe_job_url_is_closed(str(row["apply_url"]))
-            if is_closed:
+            status, reason = probe_job_url(str(row["apply_url"]))
+            if status == "closed":
                 if reason.startswith("http_"):
                     link_404_ids.append(job_id)
                 else:
                     banner_ids.append(job_id)
+            elif status == "verified":
+                verified_ids.append(job_id)
+            else:
+                uncheckable_ids.append(job_id)
 
     report.deadline_pruned = _deactivate_job_ids(client, deadline_ids, dry_run=dry_run)
     report.ttl_pruned = _deactivate_job_ids(client, ttl_ids, dry_run=dry_run)
     report.link_404_pruned = _deactivate_job_ids(client, link_404_ids, dry_run=dry_run)
     report.closed_banner_pruned = _deactivate_job_ids(client, banner_ids, dry_run=dry_run)
+    report.verified_links = _update_check_status(client, verified_ids, "verified", dry_run=dry_run)
+    report.uncheckable_links = _update_check_status(client, uncheckable_ids, "uncheckable", dry_run=dry_run)
     return report
 
 

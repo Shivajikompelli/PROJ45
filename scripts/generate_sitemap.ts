@@ -13,7 +13,56 @@ const SITE_URL = (
   process.env.VITE_SITE_URL || 'https://www.hireradar.site'
 ).replace(/\/+$/, '');
 
-const CITY_SLUGS = ['hyderabad', 'bengaluru', 'pune', 'chennai', 'delhi-ncr'];
+const CITY_SLUGS = ['hyderabad', 'bengaluru', 'pune', 'chennai', 'delhi-ncr', 'mumbai'];
+
+function loadEnvFallback(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const envFile = path.join(process.cwd(), '.env.local');
+  if (!fs.existsSync(envFile)) return out;
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+    const idx = trimmed.indexOf('=');
+    out[trimmed.slice(0, idx).trim()] = trimmed
+      .slice(idx + 1)
+      .trim()
+      .replace(/^["']|["']$/g, '');
+  }
+  return out;
+}
+
+async function fetchActiveOpenJobIds(limit = 300): Promise<string[]> {
+  const fileEnv = loadEnvFallback();
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    fileEnv.VITE_SUPABASE_URL ||
+    ''
+  ).replace(/\/+$/, '');
+  const key =
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    fileEnv.VITE_SUPABASE_ANON_KEY ||
+    '';
+
+  if (!url || !key) return [];
+  try {
+    const headers: Record<string, string> = { apikey: key };
+    if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch(
+      `${url}/rest/v1/job_intakes?select=id&is_active=eq.true&order=last_seen_at.desc&limit=${limit}`,
+      { headers, signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!resp.ok) return [];
+    const rows = (await resp.json()) as Array<{ id?: string }>;
+    return rows.map((r) => String(r.id || '')).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 function extractCompanySlugs(): string[] {
   const slugs = new Set<string>();
@@ -49,7 +98,7 @@ function extractCompanySlugs(): string[] {
   return Array.from(slugs).sort();
 }
 
-function buildSitemapXml(todayIso: string, companySlugs: string[]): string {
+function buildSitemapXml(todayIso: string, companySlugs: string[], openJobIds: string[]): string {
   const urls: Array<{ loc: string; changefreq: string; priority: string }> = [
     { loc: `${SITE_URL}/`, changefreq: 'daily', priority: '1.0' },
     { loc: `${SITE_URL}/map`, changefreq: 'daily', priority: '0.95' },
@@ -57,6 +106,11 @@ function buildSitemapXml(todayIso: string, companySlugs: string[]): string {
       loc: `${SITE_URL}/jobs/${slug}`,
       changefreq: 'daily',
       priority: '0.9',
+    })),
+    ...openJobIds.map((id) => ({
+      loc: `${SITE_URL}/job/${encodeURIComponent(id)}`,
+      changefreq: 'daily',
+      priority: '0.8',
     })),
     ...companySlugs.map((slug) => ({
       loc: `${SITE_URL}/company/${encodeURIComponent(slug)}`,
@@ -97,23 +151,24 @@ function buildRobotsTxt(): string {
   ].join('\n');
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const publicDir = path.join(process.cwd(), 'public');
   fs.mkdirSync(publicDir, { recursive: true });
 
   const today = new Date().toISOString().slice(0, 10);
   const companySlugs = extractCompanySlugs();
+  const openJobIds = await fetchActiveOpenJobIds(300);
 
   const sitemapPath = path.join(publicDir, 'sitemap.xml');
   const robotsPath = path.join(publicDir, 'robots.txt');
 
-  fs.writeFileSync(sitemapPath, buildSitemapXml(today, companySlugs), 'utf8');
+  fs.writeFileSync(sitemapPath, buildSitemapXml(today, companySlugs, openJobIds), 'utf8');
   fs.writeFileSync(robotsPath, buildRobotsTxt(), 'utf8');
 
-  const totalUrls = 1 + CITY_SLUGS.length + companySlugs.length + 2;
+  const totalUrls = 2 + CITY_SLUGS.length + openJobIds.length + companySlugs.length + 2;
   console.log(
-    `[HireRadar SEO] Generated public/sitemap.xml (${totalUrls} URLs: ${CITY_SLUGS.length} city hubs, ${companySlugs.length} companies, 2 legal pages) & public/robots.txt`
+    `[HireRadar SEO] Generated public/sitemap.xml (${totalUrls} URLs: ${CITY_SLUGS.length} city hubs, ${openJobIds.length} open jobs, ${companySlugs.length} companies, 2 legal pages) & public/robots.txt`
   );
 }
 
-main();
+void main();

@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/ssr.ts": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "headers": [
     {
       "source": "/sitemap.xml",
@@ -35,7 +40,19 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|maplibre-gl-worker\\.mjs|sitemap\\.xml|robots\\.txt|favicon\\.ico|favicon\\.svg|.*\\.webp).*)",
+      "source": "/",
+      "destination": "/api/ssr?path=/"
+    },
+    {
+      "source": "/jobs/:city",
+      "destination": "/api/ssr?path=/jobs/:city"
+    },
+    {
+      "source": "/job/:id",
+      "destination": "/api/ssr?path=/job/:id"
+    },
+    {
+      "source": "/((?!api/|assets/|maplibre-gl-worker\\.mjs|sitemap\\.xml|robots\\.txt|favicon\\.ico|favicon\\.svg|.*\\.webp).*)",
       "destination": "/index.html"
     }
   ]

@@ -624,11 +624,14 @@ export function CompanyDrawer({
                           <a
                             href={buildCourseraSkillUrl(match.missingSkills)}
                             target="_blank"
-                            rel="noreferrer"
-                            title={`Courses for ${match.missingSkills.join(', ')}`}
+                            rel="sponsored noopener noreferrer"
+                            title={`Affiliate link: Coursera courses for ${match.missingSkills.join(', ')} (HireRadar may earn a commission at no extra cost)`}
                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-blue-700 transition-colors"
                           >
                             <span>Upskill on Coursera</span>
+                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
+                              Affiliate
+                            </span>
                             <ExternalLink className="h-2.5 w-2.5" />
                           </a>
                         )}

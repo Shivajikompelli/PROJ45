@@ -654,22 +654,30 @@ export function ResumeMatchModal({
             </div>
           )}
 
-          {/* Subtle contextual upskill recommendation */}
+          {/* Contextual upskill recommendation with clear affiliate disclosure */}
           {topMissingSkills.length > 0 && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs">
-              <span className="text-slate-600">
-                Top skill gap in your matches:{' '}
-                <strong className="text-slate-900">{topMissingSkills.join(', ')}</strong>
-              </span>
-              <a
-                href={buildCourseraSkillUrl(topMissingSkills)}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
-              >
-                Courses on Coursera
-                <ExternalLink className="h-3 w-3" />
-              </a>
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-600">
+                  Top skill gap in your matches:{' '}
+                  <strong className="text-slate-900">{topMissingSkills.join(', ')}</strong>
+                </span>
+                <a
+                  href={buildCourseraSkillUrl(topMissingSkills)}
+                  target="_blank"
+                  rel="sponsored noopener noreferrer"
+                  className="shrink-0 inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                >
+                  <span>Courses on Coursera</span>
+                  <span className="rounded bg-blue-100 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-blue-800">
+                    Affiliate
+                  </span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                Disclosure: Affiliate link — HireRadar may earn a referral commission at no extra cost to you.
+              </p>
             </div>
           )}
         </div>

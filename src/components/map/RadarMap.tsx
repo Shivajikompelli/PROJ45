@@ -17,6 +17,7 @@ interface RadarMapProps {
   highlightLayoffs: boolean;
   onSelectPin: (pin: CompanyPin | null) => void;
   onBoundsChange: (bounds: MapBounds) => void;
+  onOpenUnconfirmed?: () => void;
 }
 
 const SOURCE_ID = 'hire-radar-companies';
@@ -92,6 +93,7 @@ export function RadarMap({
   highlightLayoffs,
   onSelectPin,
   onBoundsChange,
+  onOpenUnconfirmed,
 }: RadarMapProps) {
   const [basemap, setBasemap] = useState<BasemapKey>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'positron' : 'liberty'
@@ -431,7 +433,11 @@ export function RadarMap({
         </div>
       )}
 
-      <MapLegendBar basemap={basemap} onBasemapChange={handleBasemapChange} />
+      <MapLegendBar
+        basemap={basemap}
+        onBasemapChange={handleBasemapChange}
+        onOpenUnconfirmed={onOpenUnconfirmed}
+      />
 
       <MapControls
         isDrawerOpen={Boolean(selectedCompanyId)}

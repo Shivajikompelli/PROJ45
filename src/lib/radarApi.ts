@@ -77,6 +77,11 @@ interface DbJobIntakeRow {
   skills: string[] | null;
   openings: number;
   posted_ago: string;
+  posted_at?: string | null;
+  last_checked_at?: string | null;
+  check_status?: 'unchecked' | 'verified' | 'uncheckable' | 'closed' | null;
+  location_confirmed?: boolean | null;
+  raw_location?: string | null;
   apply_url: string;
   source_tier?: string | null;
   source_list?: string[] | null;
@@ -199,10 +204,71 @@ function queryMockCompaniesInBounds(
   }).map(toPinSummary);
 }
 
+const FORBIDDEN_DISPLAY_SKILLS = new Set([
+  'linkedin_guest',
+  'linkedin',
+  'adzuna',
+  'jooble',
+  'jsearch',
+  'workday',
+  'ats',
+  'oracle_hcm',
+  'eightfold',
+  'amazon',
+  'remote_boards',
+  'hitec city',
+  'gachibowli',
+  'financial district',
+  'madhapur',
+  'kondapur',
+  'balanagar ida',
+  'begumpet',
+  'banjara hills',
+  'uppal',
+  'genome valley',
+  'hyderabad',
+  'bengaluru',
+  'bangalore',
+  'pune',
+  'chennai',
+  'mumbai',
+  'ncr',
+  'location unconfirmed',
+]);
+
+export function sanitizeDisplaySkills(skills: string[] | null | undefined): string[] {
+  if (!skills || skills.length === 0) return [];
+  return skills.filter((s) => {
+    const low = (s || '').trim().toLowerCase();
+    return Boolean(low) && !FORBIDDEN_DISPLAY_SKILLS.has(low) && !low.includes('_guest');
+  });
+}
+
+function sanitizeDisplayBatch(batch: string | null | undefined): string {
+  const val = (batch || '').trim();
+  if (!val || /linkedin_guest|^live\s*\(/i.test(val)) return 'Experienced';
+  return val;
+}
+
+function sanitizeDisplayTagline(tagline: string | null | undefined, city: string, industry: string): string {
+  const val = (tagline || '').trim();
+  if (!val || /linkedin_guest|aggregated via|live verified openings/i.test(val)) {
+    return `Active openings in ${city || 'India'} across ${industry || 'Technology & Services'}.`;
+  }
+  return val;
+}
+
+function sanitizeHeadcount(headcount: string | null | undefined): string {
+  const val = (headcount || '').trim();
+  if (!val || val.toLowerCase() === 'live verified') return 'Employer';
+  return val;
+}
+
 /**
  * Fetches companies inside the given MapLibre bounding box using the PostGIS
- * `get_companies_in_bounds` RPC, with automatic fallback to local mock data
- * whenever Supabase env keys are not configured or the RPC is unavailable.
+ * `get_companies_in_bounds` RPC with offset pagination (to overcome PostgREST's
+ * 1,000-row cap on dense cities like Hyderabad). Falls back gracefully if the
+ * `p_offset` migration hasn't been applied yet.
  */
 export async function fetchCompaniesInBounds(
   bounds: MapBounds,
@@ -217,7 +283,8 @@ export async function fetchCompaniesInBounds(
 
   try {
     const zoom = bounds.zoom ?? 11;
-    const maxResults = zoom < 6 ? 1000 : zoom < 10 ? 1200 : 1500;
+    const pageSize = 1000;
+    const maxPages = zoom < 6 ? 1 : zoom < 9 ? 2 : 4;
 
     const baseParams = {
       min_lng: bounds.minLng,
@@ -232,44 +299,87 @@ export async function fetchCompaniesInBounds(
       search_query: filters.searchQuery.trim() || null,
     };
 
-    let { data, error } = await supabase.rpc('get_companies_in_bounds', {
-      ...baseParams,
-      max_results: maxResults,
-    });
+    const allRows: RpcCompanyInBoundsRow[] = [];
+    let supportsOffset = true;
 
-    // Graceful fallback if the 11-arg Track #3 RPC migration hasn't been applied yet
-    if (error && error.message?.includes('max_results')) {
-      const retry = await supabase.rpc('get_companies_in_bounds', baseParams);
-      data = retry.data;
-      error = retry.error;
+    for (let page = 0; page < maxPages; page++) {
+      const offset = page * pageSize;
+      let data: unknown = null;
+      let error: { message?: string } | null = null;
+
+      if (supportsOffset) {
+        const res = await supabase.rpc('get_companies_in_bounds', {
+          ...baseParams,
+          max_results: pageSize,
+          p_offset: offset,
+        });
+        data = res.data;
+        error = res.error;
+
+        if (error && error.message?.includes('p_offset')) {
+          supportsOffset = false;
+          const retry = await supabase.rpc('get_companies_in_bounds', {
+            ...baseParams,
+            max_results: pageSize,
+          });
+          data = retry.data;
+          error = retry.error;
+          if (error && error.message?.includes('max_results')) {
+            const retryLegacy = await supabase.rpc('get_companies_in_bounds', baseParams);
+            data = retryLegacy.data;
+            error = retryLegacy.error;
+          }
+        }
+      }
+
+      if (error) {
+        if (page === 0) {
+          console.warn(
+            '[HireRadar] get_companies_in_bounds RPC failed; falling back to local seed:',
+            error.message
+          );
+          return {
+            pins: queryMockCompaniesInBounds(bounds, filters),
+            source: 'mock',
+          };
+        }
+        break;
+      }
+
+      const chunk = (data ?? []) as RpcCompanyInBoundsRow[];
+      allRows.push(...chunk);
+
+      // Stop paginating if we received fewer than a full page or RPC doesn't support p_offset yet
+      if (chunk.length < pageSize || !supportsOffset) {
+        break;
+      }
     }
 
-    if (error) {
-      console.warn('[HireRadar] get_companies_in_bounds RPC failed; falling back to local seed:', error.message);
-      return {
-        pins: queryMockCompaniesInBounds(bounds, filters),
-        source: 'mock',
-      };
+    // Deduplicate by company id across pages and exclude unconfirmed-location placeholders from map pins
+    const seenIds = new Set<string>();
+    const pins: CompanyPin[] = [];
+    for (const row of allRows) {
+      if (seenIds.has(row.id)) continue;
+      if ((row.city || '').toLowerCase() === 'location unconfirmed') continue;
+      seenIds.add(row.id);
+      pins.push({
+        id: row.id,
+        name: row.name,
+        shortCode: row.short_code,
+        sector: row.sector,
+        industry: row.industry,
+        city: row.city,
+        hub: row.hub,
+        hiringMomentum: row.hiring_momentum,
+        coordinates: [row.lng, row.lat],
+        fresherOpenings: row.fresher_openings ?? 0,
+        fresherRoleCount: row.fresher_role_count ?? 0,
+        experiencedCount: row.experienced_count ?? 0,
+        internshipCount: row.internship_count ?? 0,
+        hackathonCount: row.hackathon_count ?? 0,
+        layoffCount: row.layoff_count ?? 0,
+      });
     }
-
-    const rows = (data ?? []) as RpcCompanyInBoundsRow[];
-    const pins: CompanyPin[] = rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      shortCode: row.short_code,
-      sector: row.sector,
-      industry: row.industry,
-      city: row.city,
-      hub: row.hub,
-      hiringMomentum: row.hiring_momentum,
-      coordinates: [row.lng, row.lat],
-      fresherOpenings: row.fresher_openings ?? 0,
-      fresherRoleCount: row.fresher_role_count ?? 0,
-      experiencedCount: row.experienced_count ?? 0,
-      internshipCount: row.internship_count ?? 0,
-      hackathonCount: row.hackathon_count ?? 0,
-      layoffCount: row.layoff_count ?? 0,
-    }));
 
     return { pins, source: 'supabase' };
   } catch (err) {
@@ -325,7 +435,9 @@ export async function fetchCompanyDetails(
     }
 
     const c = companyRes.data as DbCompanyRow;
-    const intakes = (intakesRes.data ?? []) as DbJobIntakeRow[];
+    const intakes = ((intakesRes.data ?? []) as DbJobIntakeRow[]).filter(
+      (item) => item.location_confirmed !== false
+    );
     const events = (eventsRes.data ?? []) as DbTechEventRow[];
     const layoffs = (layoffsRes.data ?? []) as DbLayoffEventRow[];
 
@@ -333,11 +445,16 @@ export async function fetchCompanyDetails(
       id: item.id,
       title: item.title,
       ctcLpa: item.compensation,
-      batch: item.batch_or_duration,
+      batch: sanitizeDisplayBatch(item.batch_or_duration),
       mode: item.work_mode,
-      skills: item.skills ?? [],
+      skills: sanitizeDisplaySkills(item.skills),
       openings: item.openings,
       postedAgo: item.posted_ago,
+      postedAt: item.posted_at ?? undefined,
+      lastCheckedAt: item.last_checked_at ?? undefined,
+      checkStatus: item.check_status ?? undefined,
+      locationConfirmed: item.location_confirmed ?? true,
+      rawLocation: item.raw_location ?? undefined,
       applyUrl: item.apply_url,
       sourceTier: item.source_tier ?? undefined,
       sourceList: item.source_list ?? undefined,
@@ -358,10 +475,15 @@ export async function fetchCompanyDetails(
         id: item.id,
         title: item.title,
         stipendMonthly: item.compensation,
-        duration: item.batch_or_duration,
+        duration: sanitizeDisplayBatch(item.batch_or_duration),
         ppoChance: item.ppo_chance ?? 'Performance-based',
-        skills: item.skills ?? [],
+        skills: sanitizeDisplaySkills(item.skills),
         postedAgo: item.posted_ago,
+        postedAt: item.posted_at ?? undefined,
+        lastCheckedAt: item.last_checked_at ?? undefined,
+        checkStatus: item.check_status ?? undefined,
+        locationConfirmed: item.location_confirmed ?? true,
+        rawLocation: item.raw_location ?? undefined,
         applyUrl: item.apply_url,
         sourceTier: item.source_tier ?? undefined,
         sourceList: item.source_list ?? undefined,
@@ -399,14 +521,14 @@ export async function fetchCompanyDetails(
       hub: c.hub,
       address: c.address,
       coordinates: pinCoordinates ?? fallback?.coordinates ?? [78.38, 17.44],
-      headcountIndia: c.headcount_india,
+      headcountIndia: sanitizeHeadcount(c.headcount_india),
       tier: c.tier,
       hiringMomentum: c.hiring_momentum,
       websiteUrl: c.website_url || undefined,
       careersUrl: c.careers_url,
       countryCode: c.country_code || undefined,
       directorySource: c.directory_source || undefined,
-      tagline: c.tagline,
+      tagline: sanitizeDisplayTagline(c.tagline, c.city, c.industry),
       fresherRoles,
       experiencedRoles,
       internships,
@@ -778,4 +900,152 @@ export async function fetchTopMatchingJobs(
     return scoreSeedFallback();
   }
 }
+
+/**
+ * Returns true ONLY when a listing has been explicitly verified by the reaper
+ * (`checkStatus === 'verified'`) within the last `maxAgeHours` (default 72h).
+ */
+export function isRecentlyVerified(
+  checkStatus?: string | null,
+  lastCheckedAt?: string | null,
+  maxAgeHours = 72
+): boolean {
+  if (checkStatus !== 'verified' || !lastCheckedAt) return false;
+  const checkedMs = Date.parse(lastCheckedAt);
+  if (Number.isNaN(checkedMs)) return false;
+  return Date.now() - checkedMs <= maxAgeHours * 60 * 60 * 1000;
+}
+
+export interface UnconfirmedJobRow {
+  id: string;
+  companyId: string;
+  companyName: string;
+  title: string;
+  workMode: string;
+  compensation: string;
+  rawLocation: string;
+  skills: string[];
+  applyUrl: string;
+  postedAgo: string;
+  checkStatus?: string;
+  lastCheckedAt?: string;
+}
+
+/**
+ * Fetches active jobs whose location could not be confirmed to a specific city pin.
+ * Displayed in a separate "Location unconfirmed" list instead of being pinned on HITEC City.
+ */
+export async function fetchUnconfirmedLocationJobs(limit = 60): Promise<UnconfirmedJobRow[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('job_intakes')
+      .select(
+        'id, company_id, title, work_mode, compensation, raw_location, skills, apply_url, posted_ago, check_status, last_checked_at, companies!inner(id, name, city)'
+      )
+      .eq('is_active', true)
+      .eq('location_confirmed', false)
+      .limit(limit);
+
+    if (error || !data) {
+      // Fallback if Phase 1 `location_confirmed` column is not yet migrated: query city = 'Location unconfirmed'
+      const fallbackRes = await supabase
+        .from('job_intakes')
+        .select(
+          'id, company_id, title, work_mode, compensation, skills, apply_url, posted_ago, companies!inner(id, name, city)'
+        )
+        .eq('is_active', true)
+        .ilike('companies.city', 'Location unconfirmed')
+        .limit(limit);
+
+      if (fallbackRes.error || !fallbackRes.data) return [];
+      return (fallbackRes.data as Array<Record<string, unknown>>).map((row) => {
+        const compRaw = row.companies;
+        const comp = (Array.isArray(compRaw) ? compRaw[0] : compRaw) as
+          | { id?: string; name?: string }
+          | undefined;
+        return {
+          id: String(row.id),
+          companyId: String(comp?.id ?? row.company_id ?? ''),
+          companyName: String(comp?.name ?? 'Employer'),
+          title: String(row.title ?? ''),
+          workMode: String(row.work_mode ?? 'Remote'),
+          compensation: String(row.compensation ?? 'Competitive'),
+          rawLocation: 'Location unconfirmed',
+          skills: sanitizeDisplaySkills(row.skills as string[] | null),
+          applyUrl: String(row.apply_url ?? ''),
+          postedAgo: String(row.posted_ago ?? 'Recently listed'),
+        };
+      });
+    }
+
+    return (data as Array<Record<string, unknown>>).map((row) => {
+      const compRaw = row.companies;
+      const comp = (Array.isArray(compRaw) ? compRaw[0] : compRaw) as
+        | { id?: string; name?: string }
+        | undefined;
+      return {
+        id: String(row.id),
+        companyId: String(comp?.id ?? row.company_id ?? ''),
+        companyName: String(comp?.name ?? 'Employer'),
+        title: String(row.title ?? ''),
+        workMode: String(row.work_mode ?? 'Remote'),
+        compensation: String(row.compensation ?? 'Competitive'),
+        rawLocation: String(row.raw_location || 'Location unconfirmed'),
+        skills: sanitizeDisplaySkills(row.skills as string[] | null),
+        applyUrl: String(row.apply_url ?? ''),
+        postedAgo: String(row.posted_ago ?? 'Recently listed'),
+        checkStatus: row.check_status ? String(row.check_status) : undefined,
+        lastCheckedAt: row.last_checked_at ? String(row.last_checked_at) : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Submits a user "Report broken link" flag via the `report_broken_link` RPC.
+ * Falls back cleanly to local storage record if the RPC hasn't been migrated yet.
+ */
+export async function reportBrokenLink(payload: {
+  jobId: string;
+  companyId: string;
+  jobTitle: string;
+  applyUrl?: string;
+  reason?: string;
+}): Promise<{ ok: boolean; persisted: 'supabase' | 'local' }> {
+  try {
+    const key = 'hireradar_broken_link_reports_v1';
+    const existing = JSON.parse(window.localStorage.getItem(key) || '[]') as string[];
+    if (!existing.includes(payload.jobId)) {
+      existing.push(payload.jobId);
+      window.localStorage.setItem(key, JSON.stringify(existing.slice(-200)));
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: true, persisted: 'local' };
+  }
+
+  try {
+    const { error } = await supabase.rpc('report_broken_link', {
+      p_job_id: payload.jobId,
+      p_company_id: payload.companyId,
+      p_job_title: payload.jobTitle,
+      p_apply_url: payload.applyUrl ?? null,
+      p_reason: payload.reason ?? 'broken_link',
+    });
+    if (error) {
+      return { ok: true, persisted: 'local' };
+    }
+    return { ok: true, persisted: 'supabase' };
+  } catch {
+    return { ok: true, persisted: 'local' };
+  }
+}
+
 

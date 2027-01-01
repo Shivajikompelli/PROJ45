@@ -41,10 +41,150 @@ HYDERABAD_HUBS: dict[str, tuple[float, float]] = {
 CITY_DEFAULT_CENTERS: dict[str, tuple[float, float]] = {
     "hyderabad": (17.4400, 78.3800),
     "bengaluru": (12.9330, 77.6850),
+    "mumbai": (19.0760, 72.8777),
     "pune": (18.5870, 73.7350),
     "chennai": (12.9850, 80.2450),
     "ncr": (28.5300, 77.1800),
+    "kolkata": (22.5726, 88.3639),
+    "ahmedabad": (23.0225, 72.5714),
+    "kochi": (9.9312, 76.2673),
+    "jaipur": (26.9124, 75.7873),
+    "chandigarh": (30.7333, 76.7794),
+    "indore": (22.7196, 75.8577),
+    "coimbatore": (11.0168, 76.9558),
+    "thiruvananthapuram": (8.5241, 76.9366),
+    "location unconfirmed": (20.5937, 78.9629),
 }
+
+# Strict city matching: a job is placed in a city ONLY if its own location string
+# explicitly names that city or one of its known hubs/suburbs.
+CITY_LOCATION_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("Hyderabad", (
+        "hyderabad", "secunderabad", "hitec city", "hi-tech city", "gachibowli",
+        "madhapur", "kondapur", "nanakramguda", "financial district", "begumpet",
+        "banjara hills", "jubilee hills", "uppal", "balanagar", "genome valley",
+        "shamshabad", "pocharam", "raidurg", "kukatpally", "telangana",
+    )),
+    ("Bengaluru", (
+        "bengaluru", "bangalore", "whitefield", "electronic city", "koramangala",
+        "indiranagar", "bellandur", "marathahalli", "manyata", "hebbal",
+        "hsr layout", "sarjapur", "outer ring road", "karnataka",
+    )),
+    ("Mumbai", (
+        "mumbai", "navi mumbai", "thane", "andheri", "powai", "bandra", "bkc",
+        "lower parel", "goregaon", "malad", "airoli", "vikhroli", "worli", "nariman point",
+    )),
+    ("Pune", (
+        "pune", "hinjewadi", "magarpatta", "kharadi", "baner", "wakad",
+        "viman nagar", "yerwada", "hadapsar", "pimpri", "chinchwad",
+    )),
+    ("Chennai", (
+        "chennai", "tidel park", "guindy", "ambattur", "sholinganallur",
+        "perungudi", "taramani", "velachery", "siruseri", "tamil nadu",
+    )),
+    ("NCR", (
+        "delhi", "new delhi", "gurugram", "gurgaon", "noida", "greater noida",
+        "faridabad", "ghaziabad", "ncr", "cyber city", "aerocity",
+    )),
+    ("Kolkata", ("kolkata", "calcutta", "salt lake", "new town", "rajarhat")),
+    ("Ahmedabad", ("ahmedabad", "gandhinagar", "gift city")),
+    ("Kochi", ("kochi", "cochin", "infopark", "kakkanad")),
+    ("Jaipur", ("jaipur",)),
+    ("Chandigarh", ("chandigarh", "mohali", "panchkula")),
+    ("Indore", ("indore",)),
+    ("Coimbatore", ("coimbatore",)),
+    ("Thiruvananthapuram", ("thiruvananthapuram", "trivandrum", "technopark")),
+]
+
+# Non-Indian city/country tokens that must never be coerced into an Indian city pin
+NON_INDIA_LOCATION_RE = re.compile(
+    r"\b(dubai|abu dhabi|uae|united arab emirates|riyadh|saudi|qatar|doha|london|uk|united kingdom|"
+    r"new york|san francisco|seattle|austin|boston|chicago|california|texas|usa|united states|"
+    r"toronto|vancouver|canada|singapore|berlin|munich|germany|amsterdam|netherlands|paris|france|"
+    r"sydney|melbourne|australia|tokyo|japan|dublin|ireland|warsaw|poland|mexico|brazil)\b",
+    re.IGNORECASE,
+)
+
+# Internal source & location tokens that must NEVER appear inside job skill tags
+FORBIDDEN_SKILL_TOKENS: set[str] = {
+    "linkedin_guest", "linkedin", "adzuna", "jooble", "jsearch", "workday", "ats",
+    "oracle_hcm", "eightfold", "amazon", "remote_boards", "remotive", "jobicy",
+    "himalayas", "arbeitnow", "greenhouse", "lever", "ashby", "smartrecruiters",
+    "hitec city", "gachibowli", "financial district", "madhapur", "kondapur",
+    "balanagar ida", "begumpet", "banjara hills", "uppal", "genome valley",
+    "hyderabad", "bengaluru", "bangalore", "pune", "chennai", "mumbai", "ncr",
+    "delhi", "india", "remote", "location unconfirmed",
+}
+
+
+def resolve_job_location(raw_location: str, requested_city: str = "") -> tuple[str, bool]:
+    """Validate a job's own location string against known cities.
+
+    Returns `(resolved_city, location_confirmed)`:
+    - If `raw_location` explicitly matches a known city (even if different from `requested_city`,
+      e.g. a Mumbai job returned during a Hyderabad query), returns `(matched_city, True)`.
+    - If `raw_location` is empty, generic ("India", "Remote"), or names a non-Indian location
+      without an Indian city, returns `("Location unconfirmed", False)`.
+    """
+    loc = (raw_location or "").strip()
+    if not loc:
+        return ("Location unconfirmed", False)
+
+    loc_lower = loc.lower()
+    matched_cities: list[str] = []
+    for canonical_city, keywords in CITY_LOCATION_KEYWORDS:
+        for kw in keywords:
+            if re.search(rf"\b{re.escape(kw)}\b", loc_lower):
+                matched_cities.append(canonical_city)
+                break
+
+    if matched_cities:
+        # If the job lists multiple Indian cities and one matches the requested city, prefer that one
+        req_norm = (requested_city or "").strip().lower()
+        for c in matched_cities:
+            if c.lower() == req_norm:
+                return (c, True)
+        return (matched_cities[0], True)
+
+    # Explicitly foreign or generic ("India", "Remote", "Anywhere", etc.) -> unconfirmed
+    if NON_INDIA_LOCATION_RE.search(loc_lower):
+        return ("Location unconfirmed", False)
+    return ("Location unconfirmed", False)
+
+
+def sanitize_skills(skills: list[str]) -> list[str]:
+    """Ensure skill tags contain real skills only (no internal source names or city/hub names)."""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in skills or []:
+        token = (raw or "").strip()
+        if not token:
+            continue
+        low = token.lower()
+        if low in FORBIDDEN_SKILL_TOKENS or "linkedin_guest" in low or "_guest" in low:
+            continue
+        if low not in seen:
+            seen.add(low)
+            cleaned.append(token)
+    return cleaned[:6]
+
+
+def parse_posted_at_iso(raw_posted: Optional[str]) -> Optional[str]:
+    """Parse an ISO-8601 / RFC date string into UTC ISO timestamp when available."""
+    if not raw_posted:
+        return None
+    val = str(raw_posted).strip()
+    if not val:
+        return None
+    from datetime import datetime, timezone
+
+    try:
+        dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except ValueError:
+        return None
 
 LEGAL_SUFFIX_RE = re.compile(
     r"\b(private|pvt|limited|ltd|inc|llc|corp|corporation|india|technologies|solutions|services|software)\b\.?",
@@ -115,6 +255,9 @@ class ResolvedJob:
     duplicate_hits: int = 0
     last_seen_sync_id: Optional[str] = None
     application_deadline: Optional[str] = None
+    posted_at: Optional[str] = None
+    location_confirmed: bool = True
+    raw_location: str = ""
 
 
 def compute_job_fingerprint(company_id: str, title: str, city: str) -> str:
@@ -218,19 +361,27 @@ def resolve_records(
     raw_jobs: list[RawJobRecord],
     sync_run_id: Optional[str] = None,
 ) -> list[ResolvedCompany]:
-    """Group, canonicalize, classify, and deduplicate raw jobs across all handlers."""
-    grouped: dict[str, list[RawJobRecord]] = {}
+    """Group, canonicalize, classify, and deduplicate raw jobs across all handlers.
+
+    Enforces strict location matching: a job is grouped into a city ONLY if its own
+    location text matches that city. Unclear/generic/foreign locations are routed into
+    a separate 'Location unconfirmed' bucket instead of being pinned in HITEC City.
+    """
+    grouped: dict[str, list[tuple[RawJobRecord, str, bool]]] = {}
     for rec in raw_jobs:
-        comp_key = f"{normalize_company_key(rec.company_name, rec.city)}::{rec.city.lower()}"
-        grouped.setdefault(comp_key, []).append(rec)
+        resolved_city, location_confirmed = resolve_job_location(rec.location, rec.city)
+        comp_key = f"{normalize_company_key(rec.company_name, resolved_city)}::{resolved_city.lower()}"
+        grouped.setdefault(comp_key, []).append((rec, resolved_city, location_confirmed))
 
     resolved_companies: list[ResolvedCompany] = []
 
-    for comp_key, records in grouped.items():
+    for comp_key, entries in grouped.items():
+        records = [e[0] for e in entries]
+        city = entries[0][1]
+        company_loc_confirmed = any(e[2] for e in entries)
         # Pick the richest display name & metadata (preferring canonical MNC campus entry)
         primary = records[0]
-        city = primary.city
-        canonical = match_canonical_hyderabad_company(primary.company_name, city)
+        canonical = match_canonical_hyderabad_company(primary.company_name, city) if company_loc_confirmed else None
         display_name = (
             str(canonical["canonical"])
             if canonical is not None
@@ -241,22 +392,22 @@ def resolve_records(
         explicit_lat = (
             float(canonical["lat"])
             if canonical is not None
-            else next((r.lat for r in records if r.lat is not None), None)
+            else (next((r.lat for r in records if r.lat is not None), None) if company_loc_confirmed else None)
         )
         explicit_lng = (
             float(canonical["lng"])
             if canonical is not None
-            else next((r.lng for r in records if r.lng is not None), None)
+            else (next((r.lng for r in records if r.lng is not None), None) if company_loc_confirmed else None)
         )
         hub_hint = (
             str(canonical["hub"])
             if canonical is not None
-            else next((r.hub_hint for r in records if r.hub_hint), None)
+            else (next((r.hub_hint for r in records if r.hub_hint), None) if company_loc_confirmed else "Unconfirmed")
         )
         address_hint = (
             str(canonical["address"])
             if canonical is not None
-            else next((r.address_hint for r in records if r.address_hint), None)
+            else (next((r.address_hint for r in records if r.address_hint), None) if company_loc_confirmed else "Location unconfirmed")
         )
         industry = next((r.company_industry for r in records if r.company_industry), None) or "Technology & Services"
         sector_hint = (
@@ -271,14 +422,18 @@ def resolve_records(
         )
         careers_url = next((r.company_website for r in records if r.company_website), None) or primary.apply_url
 
-        hub, lat, lng = infer_hub_and_coords(
-            company_id=company_id,
-            city=city,
-            location_text=primary.location,
-            hub_hint=hub_hint,
-            lat=explicit_lat,
-            lng=explicit_lng,
-        )
+        if company_loc_confirmed:
+            hub, lat, lng = infer_hub_and_coords(
+                company_id=company_id,
+                city=city,
+                location_text=primary.location,
+                hub_hint=hub_hint,
+                lat=explicit_lat,
+                lng=explicit_lng,
+            )
+        else:
+            hub = "Location unconfirmed"
+            lat, lng = CITY_DEFAULT_CENTERS["location unconfirmed"]
 
         sector = classify_sector(
             company_name=display_name,
@@ -294,13 +449,13 @@ def resolve_records(
         jobs_by_fp: dict[str, ResolvedJob] = {}
         sources: set[str] = set()
 
-        for rec in records:
+        for rec, rec_city, rec_loc_confirmed in entries:
             sources.add(rec.source)
             title_norm = re.sub(r"[^a-z0-9]+", " ", rec.title.lower()).strip()
             if not title_norm:
                 continue
 
-            fp = compute_job_fingerprint(company_id, rec.title, city)
+            fp = compute_job_fingerprint(company_id, rec.title, rec_city)
             rec_tier = rec.source_tier or "ATS_DIRECT"
             rec_priority = SOURCE_TIER_PRIORITY.get(rec_tier, 0)
 
@@ -313,13 +468,16 @@ def resolve_records(
             }
             intake_type = intake_type_map.get(category, "experienced")
             work_mode = rec.work_mode or infer_work_mode(rec.location, rec.description)
-            skills = rec.skills_hint or extract_skills(rec.title, rec.description) or [hub, rec.source.title()]
+            # Clean output: skill tags must contain real skills ONLY (never hub or source names)
+            raw_skills = rec.skills_hint or extract_skills(rec.title, rec.description)
+            skills = sanitize_skills(raw_skills)
             comp_label = rec.compensation or category
             batch_label = (
                 "Walk-In Drive"
                 if category == "Walk-In"
-                else ("2025 / 2026" if category in ("Fresher", "Internship") else f"Live ({rec.source.title()})")
+                else ("2025 / 2026" if category in ("Fresher", "Internship") else "Experienced")
             )
+            posted_at_iso = parse_posted_at_iso(rec.posted_at)
 
             existing = jobs_by_fp.get(fp)
             if existing is not None:
@@ -340,11 +498,12 @@ def resolve_records(
                 elif not existing.apply_url and rec.apply_url:
                     existing.apply_url = rec.apply_url
 
-                # Enrich compensation/skills if missing on existing
+                # Enrich compensation/skills/posted_at if missing on existing
                 if existing.compensation in ("Fresher", "Experienced", "Internship", "Walk-In") and rec.compensation:
                     existing.compensation = rec.compensation
-                merged_skills = list(dict.fromkeys([*existing.skills, *skills]))
-                existing.skills = merged_skills[:6]
+                existing.skills = sanitize_skills([*existing.skills, *skills])
+                if not existing.posted_at and posted_at_iso:
+                    existing.posted_at = posted_at_iso
                 if not existing.application_deadline and rec.application_deadline:
                     existing.application_deadline = rec.application_deadline
                 continue
@@ -359,8 +518,8 @@ def resolve_records(
                 compensation=comp_label,
                 batch_or_duration=batch_label,
                 work_mode=work_mode,
-                skills=skills[:6],
-                posted_ago=rec.posted_at or "Live",
+                skills=skills,
+                posted_ago=rec.posted_at or "Recently listed",
                 apply_url=rec.apply_url,
                 source=rec.source,
                 source_tier=rec_tier,
@@ -368,6 +527,9 @@ def resolve_records(
                 duplicate_hits=0,
                 last_seen_sync_id=sync_run_id,
                 application_deadline=rec.application_deadline,
+                posted_at=posted_at_iso,
+                location_confirmed=rec_loc_confirmed,
+                raw_location=(rec.location or "").strip(),
             )
 
         resolved_jobs = list(jobs_by_fp.values())
@@ -376,6 +538,12 @@ def resolve_records(
 
         fresher_count = sum(1 for j in resolved_jobs if j.intake_type in ("fresher", "walk_in"))
         intern_count = sum(1 for j in resolved_jobs if j.intake_type == "internship")
+
+        clean_tagline = (
+            f"Active openings in {city} across {industry}."
+            if company_loc_confirmed
+            else f"Openings with unconfirmed location across {industry}."
+        )
 
         resolved_companies.append(
             ResolvedCompany(
@@ -390,7 +558,7 @@ def resolve_records(
                 lat=lat,
                 lng=lng,
                 careers_url=careers_url,
-                tagline=f"Live verified openings aggregated via {', '.join(sorted(sources))}.",
+                tagline=clean_tagline,
                 sources=sources,
                 fresher_count=fresher_count,
                 intern_count=intern_count,
